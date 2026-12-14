@@ -42,6 +42,8 @@
 #   BLENDER_SRC      Blender source tree, used to find PATCHDIR when PATCHDIR is
 #                    not set ($BLENDER_SRC/build_files/build_environment/patches).
 #   WORKDIR          build root. Default: ~/work/no-python/usd-nopy
+#   CMAKE            CMake executable (default: cmake). On Linux, versions below
+#                    3.27 use a pinned Kitware build under $WORKDIR/cmake.
 #   PREFIX           install prefix. Default: $WORKDIR/install
 #   LIBDIR_OVERLAY   drop-in lib dir with `usd` -> $PREFIX. OVERLAY_DIR is
 #                    accepted as an alias. Default:
@@ -444,6 +446,35 @@ fix_private_cmake_rpath
 # ---------------------------------------------------------------------------
 CMAKE="${CMAKE:-cmake}"
 command -v "$CMAKE" >/dev/null || die "cmake not found (add it to PATH)"
+# OpenUSD 26.08 requires 3.27; Rocky 8 ships 3.26.5. Blender itself only needs 3.21.
+cmake_version="$("$CMAKE" --version)"
+[[ "$cmake_version" =~ ^cmake[[:space:]]version[[:space:]]([0-9]+)\.([0-9]+) ]] ||
+  die "cannot determine the version of $CMAKE"
+if (( BASH_REMATCH[1] < 3 || (BASH_REMATCH[1] == 3 && BASH_REMATCH[2] < 27) )); then
+  # https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-SHA-256.txt
+  arch="$(uname -m)"
+  case "$PLATFORM-$arch" in
+    linux-x86_64)  digest=5a1133ff103c71eb5120e2cc3de922733e7d8a26a98ae716397e8676adb367bf ;;
+    linux-aarch64) digest=b4cc788d63112b2749b40627e719eb5d3b8ed8f00c36d77189f4019cfe64bc9e ;;
+    *) die "OpenUSD requires CMake 3.27 or newer; update $CMAKE" ;;
+  esac
+  dist="cmake-3.31.6-linux-$arch"
+  CMAKE="$WORKDIR/cmake/$dist/bin/cmake"
+  if [ ! -x "$CMAKE" ]; then
+    mkdir -p "$WORKDIR/cmake"
+    (
+      tmp="$(mktemp -d "$WORKDIR/cmake/.download.XXXXXXXX")"
+      trap 'rm -rf "$tmp"' EXIT
+      log "downloading $dist for OpenUSD"
+      curl -fL --retry 3 -o "$tmp/cmake.tar.gz" \
+        "https://github.com/Kitware/CMake/releases/download/v3.31.6/$dist.tar.gz"
+      [ "$(sha256_of "$tmp/cmake.tar.gz")" = "$digest" ] || die "$dist SHA-256 mismatch"
+      tar -xzf "$tmp/cmake.tar.gz" -C "$tmp"
+      mv "$tmp/$dist" "$WORKDIR/cmake/"
+    )
+  fi
+  log "using $CMAKE for OpenUSD"
+fi
 NINJA="${NINJA:-ninja}"
 command -v "$NINJA" >/dev/null || die "ninja not found (add it to PATH)"
 

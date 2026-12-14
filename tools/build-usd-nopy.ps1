@@ -60,7 +60,7 @@ Environment (explicit paths are never guessed; see the fallbacks below):
 Reproducibility notes:
   * Source is the pristine Pixar tarball, verified against the pinned SHA-256 before it is
     extracted; patched with the same seven patches Blender applies, in the same order, including
-    Blender's removal of vk_mem_alloc.h between usd_noboost.diff and usd_no_vulkan_sdk.diff.
+    Blender's removal of vk_mem_alloc.h after usd_no_vulkan_sdk.diff.
   * Build type Release with the exact MSVC flags Blender's build environment uses for
     lib\windows_x64 (/MD, /O2 /Ob2 /DNDEBUG, PLATFORM_WINDOWS, PSAPI, tinyformat), C++20,
     monolithic, shared.
@@ -124,9 +124,9 @@ $Patches = @(
     'usd_storm_vulkan.diff',
     'usd_vulkan_headless_3931.diff'
 )
-# usd.cmake deletes this header right after usd_noboost.diff: the Vulkan patches only empty it and
+# usd.cmake deletes this header right after usd_no_vulkan_sdk.diff: the Vulkan patches only empty it and
 # an empty file would shadow the real vma header.
-$RemoveAfterPatch = @{ 'usd_noboost.diff' = 'pxr/imaging/hgiVulkan/vk_mem_alloc.h' }
+$RemoveAfterPatch = @{ 'usd_no_vulkan_sdk.diff' = 'pxr/imaging/hgiVulkan/vk_mem_alloc.h' }
 
 $PlatformLibs = 'windows_x64'
 
@@ -448,14 +448,15 @@ function Resolve-Tarball {
 # overlay and patch helpers
 # ---------------------------------------------------------------------------
 function Get-PatchTool {
-    $command = Get-Command patch.exe -ErrorAction SilentlyContinue
-    if ($command) { return $command.Source }
+    # Prefer Git for Windows: Strawberry Perl's patch 2.5.9 on the CI PATH crashes on usd.diff.
     $candidates = @()
     if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'Git\usr\bin\patch.exe') }
     if (${env:ProgramFiles(x86)}) { $candidates += (Join-Path ${env:ProgramFiles(x86)} 'Git\usr\bin\patch.exe') }
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
     }
+    $command = Get-Command patch.exe -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
     Stop-Build 'patch.exe not found (install Git for Windows, or put GNU patch on PATH)'
 }
 
