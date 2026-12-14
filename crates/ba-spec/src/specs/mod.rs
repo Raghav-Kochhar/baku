@@ -125,9 +125,15 @@ fn with_render_status(mut spec: CommandSpec) -> CommandSpec {
                     "reason":{"type":"string"},
                     "worker":{"type":"string"},
                     "required_bytes":{"type":"integer","minimum":0},
-                    "available_bytes":{"type":"integer","minimum":0}
+                    "available_bytes":{"type":"integer","minimum":0},
+                    "missing_bytes":{"type":"integer","minimum":0},
+                    "estimated_worker_s":{"type":"number","minimum":0},
+                    "remaining_local_s":{"type":"number","minimum":0},
+                    "mae_milli":{"type":"integer","minimum":0},
+                    "max":{"type":"integer","minimum":0}
                 },
-                "required":["reason"]
+                "required":["reason"],
+                "additionalProperties":false
             }));
         }
         if spec.name == "render.sequence" {
@@ -135,7 +141,8 @@ fn with_render_status(mut spec: CommandSpec) -> CommandSpec {
                 "type":"object",
                 "description":"Whether persistent frame reuse was eligible, and the first reason it was disabled.",
                 "properties":{"enabled":{"type":"boolean"},"reason":{"type":["string","null"]}},
-                "required":["enabled","reason"]
+                "required":["enabled","reason"],
+                "additionalProperties":false
             }));
         }
         props.insert(
