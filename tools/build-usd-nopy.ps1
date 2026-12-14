@@ -466,7 +466,10 @@ function Set-OverlayLink([string] $LinkPath, [string] $Target) {
     if (Test-Path -LiteralPath $LinkPath) {
         $item = Get-Item -LiteralPath $LinkPath -Force
         if ($null -ne $item.LinkType) {
-            $current = @($item.Target)[0]
+            $current = @($item.Target)[0] -replace '^(\\\?\?\\|\\\\\?\\)', ''
+            if ($current -and -not [IO.Path]::IsPathRooted($current)) {
+                $current = Join-Path (Split-Path -Parent $LinkPath) $current
+            }
             if ($current -and ((Get-RealPath $current) -eq (Get-RealPath $Target))) { return }
             # Delete the reparse point itself; never recurse into what it points at.
             [IO.Directory]::Delete((Get-RealPath $LinkPath))
