@@ -327,6 +327,8 @@ fn normalize_path_cstr(s: &mut [u8]) {
 #[derive(Default, Clone)]
 struct Layout {
     pointers: Vec<usize>,
+    /// Offsets of bNode.type_legacy (SDNA "type") and its stable idname.
+    node_type: Option<(usize, usize)>,
     /// (offset, length, bits kept)
     masks: Vec<(usize, usize, u8)>,
     /// Texture-space flag offset and the bounds it makes derived when "auto" is on.
@@ -407,6 +409,12 @@ impl Sdna {
             {
                 layout.masks.push((off, len, keep));
             }
+        }
+        if name == "bNode"
+            && let Some((ty, 2)) = self.member(name, &["type"])
+            && let Some((id, _)) = self.member(name, &["idname"])
+        {
+            layout.node_type = Some((ty, id));
         }
         // FLUID_DOMAIN_FILE_LOAD (1 << 6) is set by BKE_modifier_blend_read_data as a transient
         // load marker in byte 0 of FluidDomainSettings.flags (little-endian); keep all other bits.
@@ -899,6 +907,7 @@ impl<'a> Canon<'a> {
                     && layout.strings.is_empty()
                     && layout.path_strings.is_empty()
                     && layout.path_pointers.is_empty()
+                    && layout.node_type.is_none()
                     && layout.filepath_socket.is_none())
             {
                 h.write(&b.data);
@@ -911,6 +920,16 @@ impl<'a> Canon<'a> {
             let mut slots: Vec<(usize, Slot<'_, M::Hash>)> = Vec::new();
             for k in 0..b.nr {
                 let base = k * size;
+                // Blender 5.3 node.cc:get_next_auto_legacy_type randomizes
+                // the start on every process launch. Only generated positive
+                // IDs (BKE_node.hh:NODE_LEGACY_TYPE_GENERATION_START) are
+                // transient. Keep the idname itself and all authored fields.
+                if let Some((ty, id)) = layout.node_type
+                    && data.get(base + id).is_some_and(|b| *b != 0)
+                    && matches!(read_u16(&data, base + ty), Some(5000..=32767))
+                {
+                    data[base + ty..base + ty + 2].fill(0);
+                }
                 for &p in &layout.path_pointers {
                     if let Some(v) = read_u64(&data, base + p)
                         && let Some(t) = self.local_block(gi, v)
@@ -1131,7 +1150,15 @@ fn digest_scene(
     cameras: &[String],
     include_scene_routing: bool,
 ) -> Result<SceneDigest, String> {
-    let bytes = ExactSave::from(bytes);
+    digest_exact(&ExactSave::from(bytes), cameras, include_scene_routing)
+}
+
+/// Digest a streamed exact re-save, borrowing unchanged input ranges.
+pub fn digest_exact(
+    bytes: &ExactSave<'_>,
+    cameras: &[String],
+    include_scene_routing: bool,
+) -> Result<SceneDigest, String> {
     let Parsed {
         blocks,
         dna,
@@ -1139,7 +1166,7 @@ fn digest_scene(
         owner,
         id_by_old,
         local_by_old,
-    } = parse_scene(&bytes)?;
+    } = parse_scene(bytes)?;
 
     let uncacheable = uncacheable(&blocks, &dna);
 
@@ -1799,6 +1826,60 @@ mod tests {
         let mut v = vec![0u8; cap];
         v[..text.len()].copy_from_slice(text);
         v
+    }
+
+    #[test]
+    fn generated_node_types_survive_cold_reload_but_edits_do_not() {
+        fn scene(legacy: u16, name: &[u8], setting: u16) -> Vec<u8> {
+            let mut node = fixed_str(name, 64);
+            node.extend(legacy.to_le_bytes());
+            node.extend(setting.to_le_bytes());
+            synthetic_blend(
+                &[
+                    ("char", 1),
+                    ("short", 2),
+                    ("raw_data", 0),
+                    ("ID", 26),
+                    ("bNode", 68),
+                ],
+                &[
+                    (2, &[]),
+                    (3, &[("name[16]", 0), ("flag", 1), ("*lib", 0)]),
+                    (4, &[("idname[64]", 0), ("type", 1), ("custom1", 1)]),
+                ],
+                &[
+                    (*b"NT\0\0", 1, 1, 1, &fixed_str(b"NTClump Hair", 26)),
+                    (*b"DATA", 2, 2, 1, &node),
+                ],
+            )
+        }
+        let id = b"GeometryNodeGetGeometryComponent";
+        let before = scene(5110, id, 7);
+        let after = scene(5032, id, 7);
+        let digest = |data: &[u8]| digest_blend(data, &[]).unwrap().global;
+        assert_eq!(digest(&before), digest(&after));
+        assert_eq!(
+            sequence_digest(&before).unwrap(),
+            sequence_digest(&after).unwrap()
+        );
+        assert_eq!(
+            digest_blend_ids(&before).unwrap(),
+            digest_blend_ids(&after).unwrap()
+        );
+        for edited in [
+            scene(5032, b"Other", 7),
+            scene(5032, id, 8),
+            scene(4999, id, 7),
+        ] {
+            assert_ne!(digest(&before), digest(&edited));
+            assert_ne!(
+                sequence_digest(&before).unwrap(),
+                sequence_digest(&edited).unwrap()
+            );
+            let diff = diff_saved_ids(&before, &ExactSave::from(&edited[..])).unwrap();
+            assert_eq!(diff.categories["node_trees"].changed, ["Clump Hair"]);
+        }
+        assert_ne!(digest(&scene(5110, b"", 7)), digest(&scene(5032, b"", 7)));
     }
 
     #[test]

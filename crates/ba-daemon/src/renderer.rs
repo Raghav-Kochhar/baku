@@ -685,7 +685,34 @@ impl Replica {
                     .map_err(failure)?
                     .global;
                 if got != digest {
-                    return Err(CommandError::new(ErrorCode::InvalidState,format!("render base differs after load: expected {digest:016x}, got {got:016x}")).with_hint("Check scene.validate and save/reopen the scene to resolve non-portable data."));
+                    // Only pay for the per-ID comparison on a real refusal.
+                    let first = std::fs::read(dir.join(".render.blend"))
+                        .ok()
+                        .and_then(|base| {
+                            ba_commands::blend_digest::diff_saved_ids(
+                                &base,
+                                &blender_sys::ExactSave::from(&loaded[..]),
+                            )
+                            .ok()
+                        })
+                        .and_then(|diff| diff.categories.into_iter().next())
+                        .and_then(|(kind, changes)| {
+                            [
+                                ("changed", changes.changed),
+                                ("added", changes.added),
+                                ("removed", changes.removed),
+                            ]
+                            .into_iter()
+                            .find_map(|(change, names)| {
+                                names
+                                    .into_iter()
+                                    .next()
+                                    .map(|name| json!({"kind":kind,"change":change,"name":name}))
+                            })
+                        });
+                    return Err(CommandError::new(ErrorCode::InvalidState,format!("render base differs after load: expected {digest:016x}, got {got:016x}"))
+                        .with_details(json!({"reason":"reload_digest_mismatch","first_difference":first,"expected":format!("{digest:016x}"),"actual":format!("{got:016x}")}))
+                        .with_hint("Check scene.validate and the first differing datablock before retrying."));
                 }
                 self.state.shot_tiles = Default::default();
                 ba_commands::render_bake::restore_scoped(&dir.join(".render-pixels"))?;

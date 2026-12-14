@@ -125,6 +125,7 @@ fn find_first_font_in(dir: &Path) -> Option<PathBuf> {
 }
 
 /// Locate Blender's real `5.3` resources directory (beside `libbaku` or via env) if present.
+#[cfg(unix)]
 fn find_blender_53_dir() -> Option<PathBuf> {
     if let Ok(res) = std::env::var("BLENDER_SYSTEM_RESOURCES") {
         let p = PathBuf::from(res);
@@ -182,6 +183,7 @@ fn set_backslash_paths_js(lib_bs_path: &str) -> String {
 }
 
 /// Read back every path kind to verify `clean_paths()` actually rewrote `\` -> `/` on POSIX.
+#[cfg(unix)]
 fn read_all_paths(s: &mut Session<'_>) -> BTreeMap<String, String> {
     let val = s.run(
         r#"
@@ -228,6 +230,7 @@ fn read_all_paths(s: &mut Session<'_>) -> BTreeMap<String, String> {
         .collect()
 }
 
+#[cfg(unix)]
 fn assert_all_paths_cleaned(paths: &BTreeMap<String, String>, context: &str) {
     assert!(
         paths.len() >= 18,
