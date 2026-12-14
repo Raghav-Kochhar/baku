@@ -40,7 +40,7 @@ struct Lane {
     output: ChildStdout,
     dir: tempfile::TempDir,
     permit: Permit,
-    sealed: Option<(Arc<[u8]>, Recipe)>,
+    sealed: Option<(Arc<tempfile::TempPath>, Recipe)>,
 }
 
 // Connection loss can drop the warm-up future while the Metal compiler
@@ -109,7 +109,7 @@ impl Lane {
     async fn run(
         &mut self,
         launcher: &Launcher,
-        scene: Option<Arc<[u8]>>,
+        scene: Option<Arc<tempfile::TempPath>>,
         task: &Task,
         stop: CancellationToken,
     ) -> Result<Option<(Vec<u8>, Done)>> {
@@ -121,7 +121,7 @@ impl Lane {
                     "different sealed job"
                 );
             } else {
-                fs::write(work.join("scene.blend"), &*bytes)?;
+                tokio::fs::copy(&*bytes, work.join("scene.blend")).await?;
                 self.sealed = Some((bytes, task.recipe));
             }
         } else {
@@ -198,7 +198,7 @@ impl Pool {
     pub async fn run(
         &self,
         launcher: &Launcher,
-        scene: Option<Arc<[u8]>>,
+        scene: Option<Arc<tempfile::TempPath>>,
         task: Task,
         stop: CancellationToken,
     ) -> Result<Vec<u8>, Reason> {

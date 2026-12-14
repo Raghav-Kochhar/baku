@@ -65,6 +65,7 @@ struct Policy {
     mixed: bool,
     loopback: bool,
     device: Option<String>,
+    max_scene_bytes: Option<u64>,
 }
 
 impl Policy {
@@ -283,6 +284,25 @@ impl Broker {
                 fs::remove_dir_all(entry.path())?;
             }
         }
+        // An interrupted download may leave a multi-GiB private spool.
+        let cache = self.state.join("cache");
+        if cache.is_dir() && !cache.is_symlink() {
+            for entry in fs::read_dir(&cache)? {
+                let entry = entry?;
+                if entry.file_type()?.is_file()
+                    && entry
+                        .file_name()
+                        .to_str()
+                        .and_then(|name| name.strip_prefix("scene-"))
+                        .and_then(|name| name.strip_suffix(".blend"))
+                        .is_some_and(|id| {
+                            id.len() == 6 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+                        })
+                {
+                    fs::remove_file(entry.path())?;
+                }
+            }
+        }
         let launcher = launcher::Launcher {
             #[cfg(target_os = "macos")]
             pool: Default::default(),
@@ -301,11 +321,12 @@ impl Broker {
             Worker::bind(
                 trust,
                 self.policy.network(),
-                self.state.join("cache"),
+                cache,
                 launcher::cohort(device, self.policy.mixed)?,
                 launcher,
             )
-            .await?,
+            .await?
+            .with_scene_quota(self.policy.max_scene_bytes),
         );
         respond_ready(self.activate)?;
         let mut attempts = JoinSet::new();

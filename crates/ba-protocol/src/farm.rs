@@ -99,13 +99,22 @@ pub enum Outcome {
     /// No lease was issued. It is safe to run the ordinary local implementation.
     Local(&'static str),
     Complete,
+    /// The broker already committed every unit locally. Do not repeat it.
+    HomeOnly(serde_json::Value),
     /// A separately calibrated profile contributed pixels, possibly on the same backend.
     Mixed(Device),
 }
 
+/// Wire envelope: 16,384 independently verified 4 MiB leaves. The worker
+/// may impose a smaller local quota; this is not a memory reservation.
+pub const MAX_SCENE_BYTES: u64 = 64 << 30;
+
 pub trait FarmClient {
     /// Cheap eligibility check before exporting a scene. Never starts a broker.
     fn available(&self, session: &str) -> bool;
+    fn ineligible(&self, session: &str) -> Option<&'static str> {
+        (!self.available(session)).then_some("worker_offline")
+    }
     fn local_only(&self, session: &str, reason: &'static str);
     fn run(
         &self,

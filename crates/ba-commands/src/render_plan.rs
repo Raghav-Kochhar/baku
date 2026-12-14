@@ -141,9 +141,18 @@ pub fn skip_warning(reason: &str) -> String {
 
 /// Actionable warning for a scene that cannot be sealed exactly for a worker.
 pub fn export_warning(reason: &str) -> String {
-    format!(
-        "Rendered locally: this scene cannot be exported exactly for a worker ({reason}). It \
-         stays on this machine until its inputs are packed; `ba status` reports the farm's \
-         state."
-    )
+    let next = match reason {
+        "asset_outside_root" | "missing_data" => "Resolve missing assets and pack external inputs.",
+        "simulation" | "cache" => {
+            "Convert simulations to self-contained geometry or render locally."
+        }
+        "dirty_image" => "Save and pack edited images.",
+        "scene_action" => "Scene-level animation is not portable; render locally.",
+        "too_large" => "The exact copy exceeds the 64 GiB wire envelope.",
+        "exact_save_failed" | "export_open_failed" | "export_map_failed" => {
+            "Check the session scratch directory and free space."
+        }
+        _ => "Check scene.validate and the farm eligibility rules.",
+    };
+    format!("Rendered locally: scene export refused ({reason}). {next}")
 }

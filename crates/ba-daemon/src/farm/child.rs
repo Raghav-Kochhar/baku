@@ -101,9 +101,13 @@ pub(super) fn serve() -> Result<()> {
     if task.recipe.device == Device::Cpu {
         #[cfg(target_os = "linux")]
         {
+            // Include the verified input mapping, loaded scene and exact
+            // re-save in addition to the fixed render working set.
+            let bytes = std::fs::metadata(prepared.input())?.len();
+            let address_space = ba_farm::sandbox::render_memory_limit(bytes);
             let limit = libc::rlimit {
-                rlim_cur: 16 << 30,
-                rlim_max: 16 << 30,
+                rlim_cur: address_space,
+                rlim_max: address_space,
             };
             // SAFETY: the trusted bootstrap only lowers its own address-space limit.
             if unsafe { libc::setrlimit(libc::RLIMIT_AS, &limit) } != 0 {
@@ -297,18 +301,26 @@ fn validate_task(task: &Task) -> Result<[u32; 2]> {
     Ok(dimensions)
 }
 
-fn input_digest(input: &std::path::Path) -> Result<u64> {
-    let bytes = std::fs::read(input)?;
-    Ok(blend_digest::digest_blend(&bytes, &[])
+fn input_digest(input: &std::path::Path) -> Result<(memmap2::Mmap, u64)> {
+    let file = std::fs::File::open(input)?;
+    // SAFETY: the launcher has sealed this private read-only input for the
+    // lifetime of the child; no writer or peer-supplied path is exposed.
+    let bytes = unsafe { memmap2::Mmap::map(&file)? };
+    let digest = blend_digest::digest_blend(&bytes, &[])
         .map_err(anyhow::Error::msg)?
-        .global)
+        .global;
+    Ok((bytes, digest))
 }
 
-fn verify_reload(engine: &BlenderEngine, input: &std::path::Path, expected: u64) -> Result<()> {
+fn verify_reload(
+    engine: &BlenderEngine,
+    input: &std::path::Path,
+    (bytes, expected): (memmap2::Mmap, u64),
+) -> Result<()> {
     let saved = engine
-        .file_save_exact_bytes(input)
+        .file_save_exact_against(input, &bytes)
         .context("cannot re-save the reopened scene")?;
-    let digest = blend_digest::digest_blend(&saved, &[]).map_err(|why| {
+    let digest = blend_digest::digest_exact(&saved, &[], false).map_err(|why| {
         anyhow!("cannot digest the reopened scene although the sealed input was readable: {why}")
     })?;
     if digest.global != expected {

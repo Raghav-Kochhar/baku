@@ -45,7 +45,6 @@ use crate::Device;
 mod desktop;
 
 const CPU_TIME_LIMIT_100NS: i64 = 3_600 * 10_000_000;
-const MEMORY_LIMIT: usize = 16 << 30;
 const ACTIVE_PROCESSES: u32 = 8;
 const LOW_INTEGRITY_RID: u32 = 0x1000;
 const MANDATORY_NO_WRITE_UP: u32 = 1;
@@ -696,7 +695,7 @@ fn app_container_sid() -> Result<Sid> {
     Ok(sid)
 }
 
-fn create_job() -> Result<Owned> {
+fn create_job(memory_limit: usize) -> Result<Owned> {
     let job = unsafe { jobapi::CreateJobObjectW(ptr::null(), ptr::null()) };
     ensure!(!job.is_null(), "create the render job object");
     let job = Owned(job);
@@ -708,8 +707,8 @@ fn create_job() -> Result<Owned> {
         | jobapi::JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
     limits.BasicLimitInformation.PerJobUserTimeLimit = CPU_TIME_LIMIT_100NS;
     limits.BasicLimitInformation.ActiveProcessLimit = ACTIVE_PROCESSES;
-    limits.ProcessMemoryLimit = MEMORY_LIMIT;
-    limits.JobMemoryLimit = MEMORY_LIMIT;
+    limits.ProcessMemoryLimit = memory_limit;
+    limits.JobMemoryLimit = memory_limit;
     check(
         unsafe {
             jobapi::SetInformationJobObject(
@@ -758,7 +757,10 @@ fn active_processes(job: f::HANDLE) -> Result<u32> {
     Ok(info.ActiveProcesses)
 }
 
-fn ensure_job_limits(limits: &jobapi::JOBOBJECT_EXTENDED_LIMIT_INFORMATION) -> Result<()> {
+fn ensure_job_limits(
+    memory_limit: usize,
+    limits: &jobapi::JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+) -> Result<()> {
     let flags = limits.BasicLimitInformation.LimitFlags;
     let required = jobapi::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         | jobapi::JOB_OBJECT_LIMIT_PROCESS_MEMORY
@@ -778,7 +780,7 @@ fn ensure_job_limits(limits: &jobapi::JOBOBJECT_EXTENDED_LIMIT_INFORMATION) -> R
         "the render job process limit is not the certified value"
     );
     ensure!(
-        limits.ProcessMemoryLimit == MEMORY_LIMIT && limits.JobMemoryLimit == MEMORY_LIMIT,
+        limits.ProcessMemoryLimit == memory_limit && limits.JobMemoryLimit == memory_limit,
         "the render job memory limit is not the certified value"
     );
     Ok(())
@@ -1177,7 +1179,8 @@ impl Job {
             exe.display()
         );
         // The job exists before the child does, so no suspended process can ever be stranded.
-        let job = create_job()?;
+        let memory_limit = super::render_memory_limit(scene_info.len()) as usize;
+        let job = create_job(memory_limit)?;
         let created = create_process_suspended(
             &private_exe,
             args,
@@ -1199,7 +1202,7 @@ impl Job {
                 "verify render job membership",
             )?;
             ensure!(inside != 0, "render child is outside its kill-on-close job");
-            ensure_job_limits(&job_limits(job.0)?)?;
+            ensure_job_limits(memory_limit, &job_limits(job.0)?)?;
             verify_child(process.0, &app)
         })();
         if let Err(error) = verified {
@@ -1623,7 +1626,11 @@ fn prove_self() -> Result<()> {
     )?;
     ensure!(inside != 0, "the render child is not in its job object");
     desktop::verify(&token_app_sid(token.0)?)?;
-    ensure_job_limits(&job_limits(ptr::null_mut())?)
+    let len = std::fs::metadata(std::env::current_dir()?.join(IN_DIR).join(SCENE_NAME))?.len();
+    ensure_job_limits(
+        super::render_memory_limit(len) as usize,
+        &job_limits(ptr::null_mut())?,
+    )
 }
 
 #[cfg(test)]
@@ -1846,7 +1853,20 @@ mod tests {
         expect!(
             "job_limits",
             job_limits(ptr::null_mut())
-                .map(|limits| ensure_job_limits(&limits).is_ok())
+                .map(|limits| ensure_job_limits(
+                    crate::sandbox::render_memory_limit(
+                        std::fs::metadata(
+                            std::env::current_dir()
+                                .unwrap()
+                                .join(IN_DIR)
+                                .join(SCENE_NAME)
+                        )
+                        .unwrap()
+                        .len()
+                    ) as usize,
+                    &limits
+                )
+                .is_ok())
                 .unwrap_or(false)
         );
 

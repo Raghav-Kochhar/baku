@@ -35,7 +35,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// Biggest exact copy the broker accepts. A larger scene keeps the ordinary
 /// local path; it is never truncated or split.
-pub const MAX_EXPORT_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_EXPORT_BYTES: u64 = ba_protocol::farm::MAX_SCENE_BYTES;
 
 fn export_size(len: u64) -> Result<(), &'static str> {
     if len == 0 {
@@ -95,6 +95,11 @@ pub const SCENE_CHANGED: &str = "scene_changed";
 pub const REASONS: &[&str] = &[
     ASSET_OUTSIDE_ROOT,
     LOCAL_ONLY,
+    "exact_save_failed",
+    "export_open_failed",
+    "export_map_failed",
+    "scene_action",
+    "unverified_digest",
     UNSUPPORTED_DRIVER,
     EXTERNAL_OSL,
     COMPOSITOR_OUTPUT,
@@ -169,8 +174,8 @@ fn eligible_rooted(engine: &BlenderEngine, root: Option<&Path>) -> Result<(), &'
 /// Take one exact copy of the scene and return its bytes.
 ///
 /// `scratch` is an existing private directory owned by the actor. The exact
-/// save writes `scratch/.sealed.blend` there, the bytes are read back, and the
-/// staging file is removed before return; no output, frame or movie is ever
+/// save writes `.sealed.blend` inside a fresh private subdirectory, maps
+/// it read-only and removes the staging name; no output, frame or movie is ever
 /// written. The copy is uncompressed and byte-for-byte what
 /// `BlenderEngine::file_save_exact` writes.
 ///
@@ -184,19 +189,23 @@ fn eligible_rooted(engine: &BlenderEngine, root: Option<&Path>) -> Result<(), &'
 /// caller must already have flushed pending depsgraph evaluation (the actor's
 /// `eval::flush`) so the copy holds the values the author sees. This function
 /// starts no render, reserves no device and writes no output.
-pub fn seal(engine: &BlenderEngine, scratch: &Path) -> Result<Vec<u8>, &'static str> {
+pub fn seal(engine: &BlenderEngine, scratch: &Path) -> Result<memmap2::Mmap, &'static str> {
     if !scratch.is_absolute() || scratch.file_name().is_none() {
         return Err(LOCAL_ONLY);
     }
     eligible(engine)?;
     let before = fingerprint(engine)?;
-    let path = scratch.join(SEAL_NAME);
+    let dir = tempfile::tempdir_in(scratch).map_err(|_| "export_open_failed")?;
+    let path = dir.path().join(SEAL_NAME);
     let staged = (|| {
-        // Staging first bounds peak memory: a scene bigger than the broker cap
-        // is refused from the exact-save byte count before any large Vec.
-        let written = engine.file_save_exact(&path).map_err(|_| LOCAL_ONLY)?;
+        let written = engine
+            .file_save_exact(&path)
+            .map_err(|_| "exact_save_failed")?;
         export_size(written)?;
-        let bytes = std::fs::read(&path).map_err(|_| LOCAL_ONLY)?;
+        let file = std::fs::File::open(&path).map_err(|_| "export_open_failed")?;
+        // SAFETY: the actor exclusively owns this private exact save. The
+        // writer is closed, and the staging name is removed before return.
+        let bytes = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| "export_map_failed")?;
         if bytes.len() as u64 != written {
             return Err(LOCAL_ONLY);
         }
@@ -211,7 +220,7 @@ pub fn seal(engine: &BlenderEngine, scratch: &Path) -> Result<Vec<u8>, &'static 
     // The digest is over the actual bytes, not the live pointers. It must not
     // contain evaluation-history structs (point caches, GN bakes, VSE strips),
     // even if a later eligibility check missed a way to create one.
-    crate::blend_digest::producer_digest(&bytes).map_err(|_| LOCAL_ONLY)?;
+    crate::blend_digest::producer_digest(&bytes).map_err(|_| "unverified_digest")?;
     Ok(bytes)
 }
 
@@ -599,7 +608,7 @@ fn check_scenes(
                     .closed()?
                     .is_empty())
         {
-            return Err(LOCAL_ONLY);
+            return Err("scene_action");
         }
         let Some(render) = r.optional_pointer(scene, "render").closed()? else {
             return Err(LOCAL_ONLY);
@@ -808,6 +817,8 @@ mod tests {
     fn export_size_is_bounded_and_nonempty() {
         assert_eq!(export_size(0), Err(EMPTY_EXPORT));
         assert_eq!(export_size(1), Ok(()));
+        assert_eq!(export_size(2_801_826_229), Ok(()));
+        assert_eq!(export_size(17 << 30), Ok(()));
         assert_eq!(export_size(MAX_EXPORT_BYTES), Ok(()));
         assert_eq!(export_size(MAX_EXPORT_BYTES + 1), Err(TOO_LARGE));
     }

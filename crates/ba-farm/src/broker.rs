@@ -45,7 +45,7 @@ const MAX_PEERS: usize = 32;
 const HISTORY: usize = 8;
 
 pub(crate) struct Bundle {
-    pub scene: Arc<Vec<u8>>,
+    pub scene: Arc<dyn AsRef<[u8]> + Send + Sync>,
     pub manifest: Manifest,
     pub descriptor: Vec<u8>,
     pub digest: Hash,
@@ -83,6 +83,8 @@ pub(crate) struct Run {
     pub scheduler: Scheduler,
     pub cancel: CancellationToken,
     pub declined: BTreeSet<Hash>,
+    pub refusal: Option<Value>,
+    last_committed: Option<i32>,
     pub input: u64,
     pub hits: u64,
     pub output: u64,
@@ -198,6 +200,7 @@ impl Run {
             "input_bytes_sent":self.input, "cache_hit_bytes":self.hits,
             "output_bytes":self.output, "eta_s":self.scheduler.eta_s(),
             "relay_bytes":self.relay.load(std::sync::atomic::Ordering::Relaxed),
+            "ineligibility":self.refusal, "last_committed_frame":self.last_committed,
             "home_frames":self.local_count,"lanes":lanes,
             "cycles":self.spec.recipe.device.backend(), "calibration":probes,
             "provenance":self.trace,
@@ -427,15 +430,63 @@ impl Home {
     }
 
     pub fn local_only(&self, reason: &str) {
-        self.lock().reason = Some(match reason {
-            "asset_outside_root" => "asset_outside_root",
-            "abi_mismatch" => "abi_mismatch",
-            "local_priority" => "local_priority",
-            "no_sandbox" => "no_sandbox",
-            "cache_full" => "cache_full",
-            "relay_budget" => "relay_budget",
-            _ => "local_only",
-        });
+        // Never copy arbitrary caller text (e.g. a local asset path) into status.
+        const REASONS: &[&str] = &[
+            "asset_outside_root",
+            "abi_mismatch",
+            "local_priority",
+            "no_sandbox",
+            "cache_full",
+            "relay_budget",
+            "unsupported_driver",
+            "external_osl",
+            "compositor_output",
+            "simulation",
+            "cache",
+            "edit_buffers",
+            "library_override",
+            "missing_data",
+            "dirty_image",
+            "live_result",
+            "media",
+            "vse",
+            "engine",
+            "process_state",
+            "render_running",
+            "too_large",
+            "empty_export",
+            "scene_changed",
+            "exact_save_failed",
+            "export_open_failed",
+            "export_map_failed",
+            "scene_action",
+            "unverified_digest",
+            "single_frame",
+            "not_cycles",
+            "unknown_device",
+            "settings",
+            "small",
+            "preview",
+            "warmup",
+            "cameras",
+            "border",
+            "multiview",
+            "session_not_granted",
+            "worker_offline",
+            "worker_busy",
+            "no_compatible_worker",
+            "broker_offline",
+            "stale_broker",
+            "broker_unavailable",
+            "worker_unavailable",
+        ];
+        self.lock().reason = Some(
+            REASONS
+                .iter()
+                .copied()
+                .find(|r| *r == reason)
+                .unwrap_or("local_only"),
+        );
     }
 
     pub fn snapshot(&self) -> Value {
@@ -462,7 +513,8 @@ impl Home {
         }
         for id in s.trust.peers() {
             if !s.peers.contains_key(&id) {
-                workers.push(json!({"id":id.to_string(),"state":"offline"}));
+                workers
+                    .push(json!({"id":id.to_string(),"state":"offline","reason":"worker_offline"}));
             }
         }
         let jobs: Vec<_> = s
@@ -514,13 +566,41 @@ impl Home {
         })
     }
 
+    /// Space on the filesystem where the broker stages actor uploads.
+    pub fn available_bytes(&self) -> std::io::Result<u64> {
+        fs2::available_space(&self.0.dir)
+    }
+
     /// None is the sole pre-dispatch fallback. Once a run exists, a failure
     /// cannot be hidden by retrying an entire public invocation locally.
+    pub fn start_stream(
+        &self,
+        spec: RunSpec,
+        generation: Id,
+        size: u64,
+        source: impl std::io::Read,
+    ) -> Result<Option<RunHandle>> {
+        anyhow::ensure!(
+            (1..=crate::manifest::MAX_DATA).contains(&size),
+            "invalid scene size: {size}"
+        );
+        std::fs::create_dir_all(&self.0.dir)?;
+        let mut file = tempfile::tempfile_in(&self.0.dir)?;
+        let copied = std::io::copy(&mut std::io::Read::take(source, size), &mut file)?;
+        anyhow::ensure!(
+            copied == size,
+            "incomplete scene: expected {size} bytes, received {copied}"
+        );
+        // SAFETY: anonymous private file, never shared or modified after upload.
+        let scene = unsafe { memmap2::Mmap::map(&file)? };
+        self.start(spec, generation, scene)
+    }
+
     pub fn start(
         &self,
         spec: RunSpec,
         generation: Id,
-        scene: Vec<u8>,
+        scene: impl AsRef<[u8]> + Send + Sync + 'static,
     ) -> Result<Option<RunHandle>> {
         ensure!(
             spec.recipe.dimensions().is_some()
@@ -529,7 +609,7 @@ impl Home {
                     .frames
                     .iter()
                     .all(|frame| frame.unsigned_abs() <= 1_048_574)
-                && (1..=MAX_SCENE).contains(&scene.len()),
+                && (1..=MAX_SCENE).contains(&scene.as_ref().len()),
             "invalid run"
         );
         if !(self.0.check)(&spec.session, generation)
@@ -541,7 +621,7 @@ impl Home {
         {
             return Ok(None);
         }
-        let manifest = Manifest::from_bytes(&scene, spec.recipe)?;
+        let manifest = Manifest::from_bytes(scene.as_ref(), spec.recipe)?;
         let descriptor = manifest.encode()?;
         let digest = sha256(&descriptor);
         let id = random();
@@ -573,6 +653,8 @@ impl Home {
                 }),
                 cancel: CancellationToken::new(),
                 declined: BTreeSet::new(),
+                refusal: None,
+                last_committed: None,
                 input: 0,
                 hits: 0,
                 output: 0,
@@ -602,6 +684,11 @@ impl Home {
         if s.peers.get(&id).is_some_and(|p| p.owner == owner) {
             s.peers.remove(&id);
             for run in s.runs.values_mut() {
+                if !run.scheduler.complete() && !run.declined.contains(&owner.peer) {
+                    run.refusal.get_or_insert_with(
+                        || json!({"reason":"worker_offline","worker":id.to_string()}),
+                    );
+                }
                 run.release(owner);
             }
         }
@@ -700,8 +787,13 @@ impl Home {
                 probe.metrics = Some(metrics);
                 if !metrics.acceptable() {
                     r.declined.insert(owner.peer);
+                    r.refusal = Some(
+                        json!({"reason":"calibration_failed","worker":hex::encode(owner.peer),
+                        "mae_milli":metrics.mae_milli,"max":metrics.max}),
+                    );
                 }
             } else if committed {
+                r.last_committed = Some(unit.frame);
                 // A later same-backend contributor must not mask an earlier
                 // cross-backend contribution in the public device report.
                 if r.probes.contains_key(&owner)
@@ -776,6 +868,18 @@ impl RunHandle {
             row["started_us"] = started.into();
             row["ended_us"] = ended.into();
         }
+    }
+
+    /// A completed broker run with no remote contributor is still valid.
+    /// Explain why it stayed local, without authorizing a second render.
+    pub fn home_only(&self) -> Option<Value> {
+        let state = self.home.lock();
+        let run = state.runs.get(&self.id)?;
+        run.contributors.is_empty().then(|| {
+            run.refusal
+                .clone()
+                .unwrap_or_else(|| json!({"reason":"home_finished_before_delegation"}))
+        })
     }
 
     pub fn mixed(&self) -> Option<Device> {

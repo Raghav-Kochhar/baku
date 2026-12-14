@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+memmap2 = { version = "0.9", optional = true }
 ba-frames = { path = "../ba-frames" }
 ba-fluid-gpu = { path = "../ba-fluid-gpu" }
 sha2.workspace = true
@@ -39,7 +40,7 @@ psychoscript = { version = "=0.9.0", default-features = false, optional = true }
 psychoscript-std = { version = "=0.7.0", default-features = false, features = ["modules"], optional = true }
 
 [features]
-farm = ["ba-protocol/farm", "ba-supervisor/farm"]
+farm = ["dep:memmap2", "ba-protocol/farm", "ba-supervisor/farm"]
 # script.run's JavaScript VM; ba-daemon's "script" feature turns it on.
 script = ["dep:psychoscript", "dep:psychoscript-std", "ba-freestyle/script"]
 # Failure injection for this crate's own tests (crate::file_rollback); never in a release build.

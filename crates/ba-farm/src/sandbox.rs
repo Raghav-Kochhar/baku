@@ -61,6 +61,15 @@ pub const FRAME_FILE: &str = "frame.png";
 /// Hard cap for one returned frame, enforced on read.
 pub const MAX_OUTPUT_BYTES: u64 = 256 << 20;
 
+/// Render working set plus bounded space for the input mapping, loaded
+/// scene and exact re-save. Input size is checked by the trusted launcher.
+pub fn render_memory_limit(bytes: u64) -> u64 {
+    (16 << 30)
+        + 3 * bytes
+            .min(crate::manifest::MAX_DATA)
+            .next_multiple_of(1 << 20)
+}
+
 /// Hard cap for a returned frame's declared pixel count.
 pub const MAX_OUTPUT_PIXELS: u64 = 64_000_000;
 

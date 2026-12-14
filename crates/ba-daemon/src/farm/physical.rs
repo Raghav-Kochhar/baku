@@ -33,7 +33,7 @@ impl Renderer for SingleCard {
     }
     async fn render(
         &self,
-        scene: Arc<[u8]>,
+        scene: Arc<tempfile::TempPath>,
         recipe: Recipe,
         unit: Unit,
         stop: CancellationToken,
@@ -173,8 +173,10 @@ fn sequence(device: Device) -> Result<()> {
         timeout(Duration::from_secs(15),async {
             while !home.ready(generation,device) {sleep(Duration::from_millis(10)).await;}
         }).await?;
-        let mut run=home.start(spec,generation,bytes.clone())?.context("farm stayed local")?;
-        let scene:Arc<[u8]>=bytes.into();
+        let staged = tempfile::NamedTempFile::new_in(path)?.into_temp_path();
+        std::fs::write(&staged, &bytes)?;
+        let mut run=home.start(spec,generation,bytes)?.context("farm stayed local")?;
+        let scene=Arc::new(staged);
         let mut frames=std::collections::BTreeSet::new();
         loop {
             match run.next().await? {

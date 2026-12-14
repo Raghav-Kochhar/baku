@@ -272,16 +272,17 @@ impl Home {
             } else {
                 r.bundle.manifest.len
             };
-            if relay && missing >= crate::transfer::RELAY_LIMIT {
-                s.reason = Some("relay_budget");
-                continue;
-            }
             let rate = if relay { 4 << 20 } else { 64 << 20 };
             let first = r.scheduler.lane_estimate_s(owner, 1, missing, rate)
                 + 3.0 * rtt.unwrap_or_default().as_secs_f64();
             let local = (r.scheduler.pending() + r.scheduler.in_flight()) as f64
                 * r.scheduler.frame_seconds(Some(Owner::HOME));
             if first > local {
+                let run = s.runs.get_mut(&id).expect("active run");
+                run.refusal.get_or_insert_with(|| serde_json::json!({
+                    "reason":"transfer_slower_than_local", "worker":peer.to_string(),
+                    "missing_bytes":missing, "estimated_worker_s":first, "remaining_local_s":local
+                }));
                 continue;
             }
             let offer = Offer {
@@ -427,7 +428,7 @@ impl Home {
             manifest_len: bundle.descriptor.len() as u64,
             recipe_sha256: bundle.manifest.recipe_hash(),
             logical_bytes: bundle.manifest.len,
-            expires_ms: 120_000,
+            expires_ms: crate::transfer::staging_ms(bundle.manifest.len),
         })
         .await?;
         let mut traffic = Traffic {
@@ -435,7 +436,7 @@ impl Home {
             ..Default::default()
         };
         if !timeout(
-            Duration::from_secs(120),
+            Duration::from_millis(crate::transfer::staging_ms(bundle.manifest.len).into()),
             self.prepare(link, o, &mut traffic),
         )
         .await??
@@ -533,7 +534,25 @@ impl Home {
 
     fn release(&self, o: &Offer, reason: Reason) {
         let mut s = self.lock();
+        let code = match reason {
+            Reason::LocalPriority => "local_priority",
+            Reason::NoSandbox => "no_sandbox",
+            Reason::CacheFull => "cache_full",
+            Reason::RelayBudget => "relay_budget",
+            Reason::Failed => "worker_render_failed",
+            Reason::Timeout => "worker_timeout",
+            Reason::Invalid => "invalid_result",
+            Reason::Cancelled => "cancelled",
+            Reason::Revoked => "revoked",
+            Reason::AbiMismatch => "abi_mismatch",
+            Reason::Warming => "warming",
+            Reason::AssetOutsideRoot => "asset_outside_root",
+            Reason::LocalOnly => "local_only",
+        };
         if let Some(r) = s.runs.get_mut(&o.scope.run) {
+            r.refusal.get_or_insert_with(
+                || serde_json::json!({"reason":code,"worker":o.peer.to_string()}),
+            );
             r.release(o.owner);
             if !matches!(reason, Reason::LocalPriority) {
                 r.declined.insert(o.owner.peer);
@@ -542,13 +561,7 @@ impl Home {
         if let Some(p) = s.peers.get_mut(&o.peer) {
             p.leased.clear();
             p.state = "yielded";
-            p.reason = Some(match reason {
-                Reason::LocalPriority => "local_priority",
-                Reason::NoSandbox => "no_sandbox",
-                Reason::CacheFull => "cache_full",
-                Reason::RelayBudget => "relay_budget",
-                _ => "local_only",
-            });
+            p.reason = Some(code);
         }
         self.0.changed.notify_waiters();
     }
@@ -559,7 +572,10 @@ impl Home {
         self.authorize(&self.lock(), o)?;
         match kind {
             Kind::Manifest if index == 0 => Ok(&o.bundle.descriptor),
-            Kind::Input => o.bundle.manifest.chunk(index, &o.bundle.scene),
+            Kind::Input => o
+                .bundle
+                .manifest
+                .validated_chunk(index, o.bundle.scene.as_ref().as_ref()),
             _ => bail!("invalid offer input"),
         }
     }
@@ -621,6 +637,20 @@ impl Home {
                 {
                     self.prepared(o, traffic.input, misses)?;
                     return Ok(true);
+                }
+                Message::Capacity {
+                    offer,
+                    quota,
+                    required,
+                    available,
+                } if offer == o.scope.offer => {
+                    let mut refusal = crate::worker::capacity_detail(quota, required, available);
+                    refusal["worker"] = o.peer.to_string().into();
+                    if let Some(r) = self.lock().runs.get_mut(&o.scope.run) {
+                        r.refusal = Some(refusal);
+                    }
+                    self.release(o, Reason::CacheFull);
+                    return Ok(false);
                 }
                 Message::Decline { offer, reason } if offer == o.scope.offer => {
                     self.release(o, reason);

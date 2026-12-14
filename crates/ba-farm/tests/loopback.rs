@@ -98,12 +98,14 @@ impl Renderer for Cpu {
 
     async fn render(
         &self,
-        scene: Arc<[u8]>,
+        scene: Arc<tempfile::TempPath>,
         recipe: Recipe,
         unit: Unit,
         stop: CancellationToken,
     ) -> Result<Vec<u8>, Reason> {
-        assert!(scene.starts_with(b"BLENDER"));
+        let mut magic = [0; 7];
+        std::io::Read::read_exact(&mut std::fs::File::open(&*scene).unwrap(), &mut magic).unwrap();
+        assert_eq!(&magic, b"BLENDER");
         assert_eq!(recipe, spec().recipe);
         self.0.calls.fetch_add(1, SeqCst);
         self.0.active.fetch_add(1, SeqCst);
@@ -197,7 +199,12 @@ impl Rig {
     }
 
     async fn pair(&self, name: &str) -> Result<Client> {
+        self.pair_with_limit(name, None).await
+    }
+
+    async fn pair_with_limit(&self, name: &str, limit: Option<u64>) -> Result<Client> {
         let (worker, lane, invite) = self.prepare(name, CPU).await?;
+        let worker = Arc::new(Arc::into_inner(worker).unwrap().with_scene_quota(limit));
         let session = worker.connect(Some(&invite.encode())).await?;
         let peer = worker.clone();
         let task = tokio::spawn(async move { peer.serve(session).await });
@@ -248,6 +255,36 @@ async fn finish(mut run: RunHandle) -> Result<()> {
         Ok(())
     })
     .await?
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quota_decline_has_byte_counts_on_both_ends() -> Result<()> {
+    let rig = Rig::new().await?;
+    let client = rig.pair_with_limit("limited", Some(1024)).await?;
+    let bytes = scene();
+    let len = bytes.len() as u64;
+    let run = rig
+        .home
+        .start_stream(spec(), GENERATION, len, &bytes[..])?
+        .unwrap();
+    wait(|| rig.home.snapshot()["jobs"][0]["ineligibility"]["reason"] == "worker_quota").await?;
+    for detail in [
+        &rig.home.snapshot()["jobs"][0]["ineligibility"],
+        &client.worker.snapshot()["workers"][0]["ineligibility"],
+    ] {
+        assert_eq!(detail["reason"], "worker_quota");
+        assert_eq!(detail["required_bytes"], len);
+        assert_eq!(detail["available_bytes"], 1024);
+    }
+    finish(run).await?;
+    let status = rig.home.snapshot();
+    assert_eq!(
+        status["jobs"][0]["last_committed_frame"],
+        spec().frames.last().copied().unwrap()
+    );
+    assert_eq!(status["jobs"][0]["ineligibility"]["reason"], "worker_quota");
+    client.stop().await?;
+    rig.server.shutdown().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -532,7 +569,7 @@ impl Renderer for Metal {
     }
     async fn render(
         &self,
-        _: Arc<[u8]>,
+        _: Arc<tempfile::TempPath>,
         recipe: Recipe,
         unit: Unit,
         _: CancellationToken,
@@ -662,4 +699,47 @@ async fn cross_platform_cpu_profiles_are_opt_in_and_never_change_compute_class()
         server.shutdown().await?;
     }
     Ok(())
+}
+
+/// Optional full-size transport proof. The fast manifest test exercises the
+/// same byte and leaf boundaries in CI without writing production-sized files.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "streams 601 MiB of unique leaves via real QUIC and iroh-blobs"]
+async fn large_scene_streams_to_a_verified_worker_spool() -> Result<()> {
+    use std::io::Read;
+    let rig = Rig::new().await?;
+    let client = rig.pair("large").await?;
+    let len = (601u64 << 20) + 7;
+    // Unique leaf prefixes force a cold transfer of every byte.
+    struct Source(u64);
+    impl Read for Source {
+        fn read(&mut self, dst: &mut [u8]) -> std::io::Result<usize> {
+            let pos = self.0;
+            dst.fill(0);
+            if pos == 0 {
+                dst[..7].copy_from_slice(b"BLENDER");
+            }
+            if dst.len() >= 16 {
+                dst[8..16].copy_from_slice(&pos.to_le_bytes());
+            }
+            self.0 += dst.len() as u64;
+            Ok(dst.len())
+        }
+    }
+    let run = rig
+        .home
+        .start_stream(spec(), GENERATION, len, Source(0))?
+        .unwrap();
+    timeout(Duration::from_secs(180), async {
+        while client.lane.calls.load(SeqCst) == 0 {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await?;
+    let job = &rig.home.snapshot()["jobs"][0];
+    assert!(job["input_bytes_sent"].as_u64().unwrap() >= len, "{job}");
+    assert_eq!(job["cache_hit_bytes"], 0);
+    drop(run);
+    client.stop().await?;
+    rig.server.shutdown().await
 }

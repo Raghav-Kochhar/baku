@@ -10,10 +10,15 @@ use anyhow::{Result, ensure};
 use std::time::Duration;
 use tokio::time::timeout;
 
-pub const MAX_SCENE: usize = 512 << 20;
+pub const MAX_SCENE: usize = crate::manifest::MAX_DATA as usize;
+
+/// Keep the existing grace period, then allow one second per MiB.
+/// Each individual stream still has a 30-second deadline.
+pub(crate) fn staging_ms(bytes: u64) -> u32 {
+    120_000 + (bytes.div_ceil(1 << 20) * 1000) as u32
+}
 pub const MAX_IMAGE: usize = 256 << 20;
 const STREAM_BUDGET: Duration = Duration::from_secs(30);
-pub(crate) const RELAY_LIMIT: u64 = 256 << 20;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Scope {
@@ -96,8 +101,7 @@ impl Traffic {
         let len = u64::from(len);
         if endpoint::path(&link.conn).0 != "direct" {
             use std::sync::atomic::Ordering::Relaxed;
-            let previous = self.relay_bytes.fetch_add(len, Relaxed);
-            ensure!(previous <= RELAY_LIMIT - len, "relay_budget");
+            self.relay_bytes.fetch_add(len, Relaxed);
         }
         match kind {
             Kind::Manifest | Kind::Input => self.input = self.input.saturating_add(len),
@@ -137,7 +141,7 @@ impl Traffic {
                 Expected::Descriptor(sha256, len) => {
                     ensure!(
                         matches!(credit.kind, Kind::Manifest | Kind::Table)
-                            && (1..=65536).contains(&header.len)
+                            && (1..=wire::MAX_BULK_NODE).contains(&header.len)
                             && len.is_none_or(|n| n == u64::from(header.len)),
                         "invalid descriptor size"
                     );

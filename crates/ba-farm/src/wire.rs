@@ -36,7 +36,7 @@ pub const MAX_CONTROL_FRAME: usize = 65_536;
 pub const MAX_BULK_HEADER: usize = 512;
 
 /// Largest manifest or chunk-table node.
-pub const MAX_BULK_NODE: u32 = 64 * 1024;
+pub const MAX_BULK_NODE: u32 = crate::manifest::MAX_DESCRIPTOR as u32;
 
 /// Largest leaf chunk of a file or image.
 pub const MAX_BULK_LEAF: u32 = 4 * 1024 * 1024;
@@ -227,6 +227,12 @@ pub enum Message {
         logical_bytes: u64,
         expires_ms: u32,
     },
+    Capacity {
+        offer: Id,
+        quota: bool,
+        required: u64,
+        available: u64,
+    },
     Decline {
         offer: Id,
         reason: Reason,
@@ -359,6 +365,7 @@ impl Message {
             Self::Stopped { .. } => 26,
             Self::Release { .. } => 27,
             Self::Error { .. } => 28,
+            Self::Capacity { .. } => 29,
         }
     }
 
@@ -398,6 +405,7 @@ pub fn tag_name(tag: u8) -> Option<&'static str> {
         26 => "Stopped",
         27 => "Release",
         28 => "Error",
+        29 => "Capacity",
         _ => return None,
     })
 }
@@ -900,6 +908,17 @@ fn encode_body(msg: &Message) -> Result<Vec<u8>> {
             e.u64v(*logical_bytes);
             e.u32v(*expires_ms);
         }
+        Message::Capacity {
+            offer,
+            quota,
+            required,
+            available,
+        } => {
+            e.raw(offer);
+            e.u32v(u32::from(*quota));
+            e.u64v(*required);
+            e.u64v(*available);
+        }
         Message::Decline { offer, reason } => {
             e.raw(offer);
             e.u32v(u32::from(reason.code()));
@@ -1091,6 +1110,16 @@ fn decode_body(tag: u8, body: &[u8]) -> Result<Message> {
             recipe_sha256: d.hash()?,
             logical_bytes: d.u64v()?,
             expires_ms: d.u32v()?,
+        },
+        29 => Message::Capacity {
+            offer: d.id()?,
+            quota: match d.u32v()? {
+                0 => false,
+                1 => true,
+                _ => bail!("invalid capacity kind"),
+            },
+            required: d.u64v()?,
+            available: d.u64v()?,
         },
         12 => Message::Decline {
             offer: d.id()?,
@@ -1644,6 +1673,12 @@ mod tests {
                 reason: Cancelled,
             },
             Message::Release { offer: id(38) },
+            Message::Capacity {
+                offer: id(39),
+                quota: true,
+                required: 1 << 34,
+                available: 1 << 29,
+            },
             Message::Error {
                 reason: RelayBudget,
             },
@@ -1724,10 +1759,10 @@ mod tests {
             seen.push(tag);
         }
         seen.sort_unstable();
-        assert_eq!(seen, (1..=28).filter(|tag| *tag != 9).collect::<Vec<u8>>());
+        assert_eq!(seen, (1..=29).filter(|tag| *tag != 9).collect::<Vec<u8>>());
         assert_eq!(tag_name(0), None);
         assert_eq!(tag_name(9), None);
-        assert_eq!(tag_name(29), None);
+        assert_eq!(tag_name(30), None);
     }
 
     #[test]

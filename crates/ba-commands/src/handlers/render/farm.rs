@@ -480,11 +480,50 @@ impl RenderLane for FarmLane<'_> {
     }
 }
 
+/// Per-invocation receipt: never infer a job's reason from a shared broker snapshot.
+#[derive(Default)]
+pub(super) struct Report {
+    pub warnings: Vec<String>,
+    pub ineligibility: Option<serde_json::Value>,
+}
+
+impl Report {
+    fn local(&mut self, reason: &'static str, warning: String) {
+        self.ineligibility
+            .get_or_insert_with(|| json!({"reason":reason}));
+        self.warnings.push(warning);
+    }
+
+    fn home_only(&mut self, detail: serde_json::Value) {
+        let reason = detail["reason"].as_str().unwrap_or("worker_unavailable");
+        if let (Some(required), Some(available)) = (
+            detail["required_bytes"].as_u64(),
+            detail["available_bytes"].as_u64(),
+        ) {
+            self.warnings.push(format!("Rendered locally ({reason}): worker requires {required} bytes, {available} available."));
+        } else {
+            self.warnings.push(render_plan::local_warning(reason));
+        }
+        self.ineligibility.get_or_insert(detail);
+    }
+
+    fn ready(&mut self, session: &str) -> bool {
+        if let Some(reason) = render_plan::with_client(|c| c.ineligible(session))
+            .unwrap_or(Some("broker_unavailable"))
+        {
+            self.local(reason, render_plan::local_warning(reason));
+            false
+        } else {
+            true
+        }
+    }
+}
+
 /// A render class the farm leaves on the ordinary local path, reported to the client and to
 /// the caller with an actionable warning.
-fn stay_local(session: &str, reason: &'static str, warnings: &mut Vec<String>) {
+fn stay_local(session: &str, reason: &'static str, report: &mut Report) {
     render_plan::local_only(session, reason);
-    warnings.push(render_plan::skip_warning(reason));
+    report.local(reason, render_plan::skip_warning(reason));
 }
 
 // --------------------------------------------------------------------------- //
@@ -495,7 +534,7 @@ fn stay_local(session: &str, reason: &'static str, warnings: &mut Vec<String>) {
 /// run splitting, repair and verification. The broker sees the entire pending
 /// list once per attempt, even if the public chunk cap is one.
 pub(super) struct SequenceFarm {
-    pub scene: Vec<u8>,
+    pub scene: memmap2::Mmap,
     recipe: Recipe,
     session: String,
     stage: TempDir,
@@ -566,10 +605,11 @@ impl SequenceFarm {
         eng: &BlenderEngine,
         missing: Vec<i32>,
         chunk_size: usize,
-        warnings: &mut Vec<String>,
+        report: &mut Report,
     ) -> Result<(), CommandError> {
         self.batch = None;
         if missing.len() < 2 {
+            stay_local(&self.session, "single_frame", report);
             self.rendered_here = true;
             return Ok(());
         }
@@ -585,19 +625,20 @@ impl SequenceFarm {
         match render_plan::run(&spec, &self.scene, &mut lane)? {
             Outcome::Local(reason) => {
                 render_plan::local_only(&self.session, reason);
-                warnings.push(render_plan::local_warning(reason));
+                report.local(reason, render_plan::local_warning(reason));
                 self.rendered_here = true;
                 return Ok(());
             }
             Outcome::Complete => {}
+            Outcome::HomeOnly(detail) => report.home_only(detail),
             Outcome::Mixed(other) if self.recipe.device == other => {
-                warnings.push(format!(
+                report.warnings.push(format!(
                     "Mixed Cycles preview: different {} profiles passed a common frame comparison. Pixels can vary across machines.",
                     other.backend()
                 ));
             }
             Outcome::Mixed(other) => {
-                warnings.push(format!(
+                report.warnings.push(format!(
                     "Mixed Cycles preview: {} and {} passed a common frame comparison. Pixels can vary across devices.",
                     self.recipe.device.backend(),other.backend()));
                 self.mixed = true;
@@ -644,10 +685,10 @@ pub(super) fn prepare_sequence(
     [width, height, percentage]: [i32; 3],
     samples: Option<i32>,
     audio: Option<&Path>,
-    warnings: &mut Vec<String>,
+    report: &mut Report,
 ) -> Result<Option<SequenceFarm>, CommandError> {
     let session = &ctx.state.session_id;
-    if !render_plan::active(ctx.config, session) {
+    if !ctx.config.farm || !report.ready(session) {
         return Ok(None);
     }
     let eng = ctx.engine;
@@ -680,7 +721,7 @@ pub(super) fn prepare_sequence(
     let recipe = match recipe {
         Ok(recipe) => recipe,
         Err(reason) => {
-            stay_local(session, reason, warnings);
+            stay_local(session, reason, report);
             return Ok(None);
         }
     };
@@ -689,7 +730,7 @@ pub(super) fn prepare_sequence(
         Ok(bytes) => bytes,
         Err(reason) => {
             render_plan::local_only(session, reason);
-            warnings.push(render_plan::export_warning(reason));
+            report.local(reason, render_plan::export_warning(reason));
             return Ok(None);
         }
     };
@@ -758,10 +799,10 @@ pub(crate) fn run_sheet(
     frames: &[i32],
     (tile_width, tile_height): (u32, u32),
     samples: i32,
-    warnings: &mut Vec<String>,
+    report: &mut Report,
 ) -> Result<Option<SheetFarm>, CommandError> {
     // A sheet with only cache hits never probes the broker.
-    if frames.is_empty() || !render_plan::active(ctx.config, &ctx.state.session_id) {
+    if frames.is_empty() || !report.ready(&ctx.state.session_id) {
         return Ok(None);
     }
     let eng = ctx.engine;
@@ -776,7 +817,7 @@ pub(crate) fn run_sheet(
         None
     };
     if let Some(reason) = unsupported {
-        stay_local(&session, reason, warnings);
+        stay_local(&session, reason, report);
         return Ok(None);
     }
     let effective = engine
@@ -784,11 +825,11 @@ pub(crate) fn run_sheet(
         .or_else(|| rna_str(eng, "scene.render.engine"))
         .unwrap_or_default();
     if effective != "CYCLES" {
-        stay_local(&session, "not_cycles", warnings);
+        stay_local(&session, "not_cycles", report);
         return Ok(None);
     }
     if let Some(reason) = unsupported_scene(eng) {
-        stay_local(&session, reason, warnings);
+        stay_local(&session, reason, report);
         return Ok(None);
     }
     let samples = if samples != 0 {
@@ -797,7 +838,7 @@ pub(crate) fn run_sheet(
         rna_i32(eng, "scene.cycles.samples").unwrap_or(0)
     };
     let Some(device) = effective_device(eng) else {
-        stay_local(&session, "unknown_device", warnings);
+        stay_local(&session, "unknown_device", report);
         return Ok(None);
     };
     let Some(recipe) = render_plan::recipe(
@@ -808,21 +849,21 @@ pub(crate) fn run_sheet(
         100,
         samples,
     ) else {
-        stay_local(&session, "settings", warnings);
+        stay_local(&session, "settings", report);
         return Ok(None);
     };
     let Some([w, h]) = recipe.dimensions() else {
         return Ok(None);
     };
     if u64::from(w) * u64::from(h) < MIN_FARM_UNIT_PIXELS {
-        stay_local(&session, "small", warnings);
+        stay_local(&session, "small", report);
         return Ok(None);
     }
     let scene = match seal(eng, &ctx.state.scratch_dir) {
         Ok(bytes) => bytes,
         Err(reason) => {
             render_plan::local_only(&session, reason);
-            warnings.push(render_plan::export_warning(reason));
+            report.local(reason, render_plan::export_warning(reason));
             return Ok(None);
         }
     };
@@ -839,10 +880,11 @@ pub(crate) fn run_sheet(
     match outcome {
         Outcome::Local(reason) => {
             render_plan::local_only(&session, reason);
-            warnings.push(render_plan::local_warning(reason));
+            report.local(reason, render_plan::local_warning(reason));
             return Ok(None);
         }
         Outcome::Complete => {}
+        Outcome::HomeOnly(detail) => report.home_only(detail),
         Outcome::Mixed(_) => {
             return Err(CommandError::new(
                 ErrorCode::InvalidState,
@@ -889,6 +931,6 @@ pub(crate) fn run_sheet(
 // --------------------------------------------------------------------------- //
 
 /// Seal the scene for a worker; the one place this crate names the exporter.
-fn seal(eng: &BlenderEngine, scratch: &Path) -> Result<Vec<u8>, &'static str> {
+fn seal(eng: &BlenderEngine, scratch: &Path) -> Result<memmap2::Mmap, &'static str> {
     crate::render_export::seal(eng, scratch)
 }

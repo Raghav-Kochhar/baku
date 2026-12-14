@@ -9,6 +9,7 @@ name = "ba-daemon"
 path = "src/main.rs"
 
 [dependencies]
+memmap2 = { version = "0.9", optional = true }
 ba-farm = { path = "../ba-farm", optional = true }
 anyhow = { version = "1", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process"], optional = true }
@@ -25,7 +26,7 @@ serde_json = { workspace = true }
 
 [features]
 farm = [
-    "dep:ba-farm", "dep:anyhow", "dep:tokio", "dep:tempfile", "dep:sha2",
+    "dep:memmap2", "dep:ba-farm", "dep:anyhow", "dep:tokio", "dep:tempfile", "dep:sha2",
     "ba-protocol/farm", "ba-supervisor/farm", "ba-commands/farm",
 ]
 default = ["script", "farm"]

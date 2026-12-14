@@ -12,6 +12,9 @@ rust-version = "1.91"
 test-hooks = []
 
 [dependencies]
+tempfile = "3"
+fs2 = "0.4"
+memmap2 = "0.9"
 anyhow = "1"
 ba-protocol = { path = "../ba-protocol", features = ["farm"] }
 blake3 = "1"
@@ -39,7 +42,6 @@ libc = { workspace = true }
 
 [dev-dependencies]
 futures-lite = "2.7.0"
-tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

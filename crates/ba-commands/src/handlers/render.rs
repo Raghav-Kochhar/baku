@@ -2882,6 +2882,8 @@ pub fn handle_contact_sheet(
     // composition, labels and cells.json never leave this actor.
     let mut warnings: Vec<String> = Vec::new();
     #[cfg(feature = "farm")]
+    let mut farm_report = farm::Report::default();
+    #[cfg(feature = "farm")]
     let farm_render = if ctx.config.farm {
         farm::run_sheet(
             ctx,
@@ -2892,7 +2894,7 @@ pub fn handle_contact_sheet(
             &render_frames,
             (tile_width, tile_height),
             samples,
-            &mut warnings,
+            &mut farm_report,
         )?
     } else {
         None
@@ -3110,6 +3112,13 @@ pub fn handle_contact_sheet(
         "requested_frames": requested,
         "preview": preview,
     });
+    #[cfg(feature = "farm")]
+    {
+        warnings.extend(farm_report.warnings);
+        if let Some(reason) = farm_report.ineligibility {
+            result["farm_ineligibility"] = reason;
+        }
+    }
     if let Some(warning) = cpu_warning {
         warnings.push(warning);
     }
@@ -4711,29 +4720,36 @@ pub fn handle_sequence(
         && rna_bool(eng, "scene.render.use_crop_to_border") == Some(true);
     let size = (!crop).then(|| [scale(resolution[0]), scale(resolution[1])]);
     #[cfg(feature = "farm")]
+    let mut farm_report = farm::Report::default();
+    #[cfg(feature = "farm")]
     let mut farm = farm::prepare_sequence(
         ctx,
         frames.len(),
         resolution,
         effective_samples,
         audio.as_deref(),
-        &mut warnings,
+        &mut farm_report,
     )?;
     #[cfg(feature = "farm")]
-    let sealed = farm.as_ref().map(|f| f.scene.as_slice());
+    let sealed = farm.as_ref().map(|f| &f.scene[..]);
     #[cfg(not(feature = "farm"))]
     let sealed = None;
-    let cache = ba_frames::Store::from_env()
-        .zip(size)
-        .and_then(|(store, size)| {
-            match freeze_sequence(ctx, size, resolution, effective_samples, &device, sealed) {
-                Ok(proof) => Some((store, proof)),
-                Err(e) => {
-                    warnings.push(format!("No frame reuse: {e:#}"));
-                    None
-                }
+    let store = ba_frames::Store::from_env();
+    let mut cache_off = match (&store, size) {
+        (None, _) => Some("frame_store_disabled".to_owned()),
+        (_, None) => Some("cropped_border".to_owned()),
+        _ => None,
+    };
+    let cache = store.zip(size).and_then(|(store, size)| {
+        match freeze_sequence(ctx, size, resolution, effective_samples, &device, sealed) {
+            Ok(proof) => Some((store, proof)),
+            Err(e) => {
+                cache_off = Some(format!("{e:#}"));
+                warnings.push(format!("No frame reuse: {e:#}"));
+                None
             }
-        });
+        }
+    });
 
     // Both sources go through ba_frames. On a distributed take keep the
     // verified files private until the actor can publish the whole result.
@@ -4756,7 +4772,7 @@ pub fn handle_sequence(
         #[cfg(feature = "farm")]
         if let Some(farm) = &mut farm {
             if let Some(missing) = pending.take() {
-                farm.dispatch(eng, missing, chunk_size, &mut warnings)?;
+                farm.dispatch(eng, missing, chunk_size, &mut farm_report)?;
             }
             if let Some(intervals) = farm.supply(run, stage)? {
                 chunks.push(json!({
@@ -4936,7 +4952,9 @@ pub fn handle_sequence(
         None => device,
     };
 
-    Ok(json!({
+    #[cfg(feature = "farm")]
+    warnings.extend(farm_report.warnings);
+    let mut result = json!({
         "out_dir": out_dir.to_string_lossy(),
         "frames_rendered": total_frames,
         "frame_count": frames.len(),
@@ -4954,7 +4972,13 @@ pub fn handle_sequence(
         "elapsed_ms": ms_since(started),
         "video_path": video_path,
         "warnings": warnings,
-    }))
+    });
+    result["frame_reuse"] = json!({"enabled":cache_off.is_none(), "reason":cache_off});
+    #[cfg(feature = "farm")]
+    if let Some(reason) = farm_report.ineligibility {
+        result["farm_ineligibility"] = reason;
+    }
+    Ok(result)
 }
 
 // --------------------------------------------------------------------------- //

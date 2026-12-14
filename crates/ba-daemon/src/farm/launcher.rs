@@ -200,7 +200,7 @@ impl Renderer for Launcher {
 
     async fn render(
         &self,
-        scene: Arc<[u8]>,
+        scene: Arc<tempfile::TempPath>,
         recipe: Recipe,
         unit: Unit,
         stop: CancellationToken,
@@ -234,7 +234,7 @@ impl Launcher {
     }
     async fn launch(
         &self,
-        scene: Option<Arc<[u8]>>,
+        scene: Option<Arc<tempfile::TempPath>>,
         task: child::Task,
         stop: CancellationToken,
     ) -> Result<Vec<u8>, Reason> {
@@ -267,7 +267,7 @@ async fn render(
     cfg: &BaConfig,
     state: &Path,
     exe: &Path,
-    scene: Option<Arc<[u8]>>,
+    scene: Option<Arc<tempfile::TempPath>>,
     task: child::Task,
     stop: CancellationToken,
     running: &AtomicBool,
@@ -275,9 +275,23 @@ async fn render(
     let scratch = tempfile::Builder::new()
         .prefix("render-")
         .tempdir_in(state)?;
-    let input = scratch.path().join("scene.blend");
     let output = scratch.path().join("out");
-    tokio::fs::write(&input, scene.as_deref().unwrap_or(b"baku/reference/1")).await?;
+    let input = match &scene {
+        // Seatbelt requires the input and output to be private siblings.
+        #[cfg(target_os = "macos")]
+        Some(path) => {
+            let input = scratch.path().join("scene.blend");
+            tokio::fs::copy(&**path, &input).await?;
+            input
+        }
+        #[cfg(not(target_os = "macos"))]
+        Some(path) => path.to_path_buf(),
+        None => {
+            let input = scratch.path().join("scene.blend");
+            tokio::fs::write(&input, b"baku/reference/1").await?;
+            input
+        }
+    };
     let lib = blender_sys::loaded_lib_path();
     #[cfg(unix)]
     let command = sandbox::command(

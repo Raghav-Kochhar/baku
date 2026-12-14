@@ -22,25 +22,28 @@ use crate::{Hash, Recipe, sha256};
 
 /// Largest leaf. Small exact saves use finer boundaries so relocating a
 /// pointer does not also invalidate all unchanged scene data.
-pub const CHUNK_SIZE: u32 = 1024 * 1024;
+pub const CHUNK_SIZE: u32 = crate::wire::MAX_BULK_LEAF;
 const SMALL: u32 = 32 * 1024;
+/// Preserve existing content addresses for every previously supported scene.
+const TARGET_LEAVES: u64 = 512;
 
 fn stride(len: u64) -> u32 {
     let mut size = SMALL;
-    while size < CHUNK_SIZE && len > u64::from(size) * MAX_CHUNKS as u64 {
+    while size < CHUNK_SIZE && len > u64::from(size) * TARGET_LEAVES {
         size *= 2;
     }
     size
 }
 
-/// Maximum chunk count, sized so a single 512 MiB scene still fits.
-pub const MAX_CHUNKS: usize = 512;
+/// Keep the v1 stride for existing payloads, then grow the leaf table
+/// once the largest wire leaf is reached.
+pub const MAX_CHUNKS: usize = (MAX_DATA / CHUNK_SIZE as u64) as usize;
 
-/// Maximum described byte string (512 MiB).
-pub const MAX_DATA: u64 = MAX_CHUNKS as u64 * CHUNK_SIZE as u64;
+/// Maximum described byte string.
+pub const MAX_DATA: u64 = ba_protocol::farm::MAX_SCENE_BYTES;
 
 /// Maximum canonical descriptor size.
-pub const MAX_DESCRIPTOR: usize = 64 * 1024;
+pub const MAX_DESCRIPTOR: usize = 2 << 20;
 
 /// Bumped whenever the descriptor layout or chunking rule changes.
 const VERSION: u8 = 1;
@@ -201,13 +204,13 @@ impl Manifest {
     /// [`Chunk::check`].
     pub fn chunk<'a>(&self, index: u32, data: &'a [u8]) -> Result<&'a [u8]> {
         self.structure()?;
-        if data.len() as u64 != self.len {
-            bail!(
-                "data is {} bytes but the manifest declares {}",
-                data.len(),
-                self.len
-            );
-        }
+        self.validated_chunk(index, data)
+    }
+
+    // The broker owns an immutable manifest validated at construction.
+    // Do not rescan every leaf for every request (quadratic on large scenes).
+    pub(crate) fn validated_chunk<'a>(&self, index: u32, data: &'a [u8]) -> Result<&'a [u8]> {
+        anyhow::ensure!(data.len() as u64 == self.len, "manifest length mismatch");
         let (start, end) = self.bounds(index)?;
         data.get(start..end)
             .with_context(|| format!("chunk {index} slice is out of range"))
@@ -465,6 +468,35 @@ mod tests {
             samples: 8,
         };
         assert!(Manifest::from_bytes(b"abc", bad_recipe).is_err());
+    }
+
+    #[test]
+    fn production_sizes_roundtrip_without_allocating_the_scene() {
+        for len in [601 << 20, 2_801_826_229, 8 << 30, (16 << 30) + 1, 32 << 30] {
+            let size = stride(len) as u64;
+            let chunks = (0..len.div_ceil(size))
+                .map(|i| Chunk {
+                    len: size.min(len - i * size) as u32,
+                    sha256: [1; 32],
+                    blake3: [2; 32],
+                })
+                .collect();
+            let manifest = Manifest {
+                chunks,
+                len,
+                sha256: [3; 32],
+                recipe: recipe(4),
+            };
+            let encoded = manifest.encode().unwrap();
+            assert!(encoded.len() <= crate::wire::MAX_BULK_NODE as usize);
+            let decoded = Manifest::decode(&encoded).unwrap();
+            assert_eq!(
+                decoded.bounds(decoded.chunks.len() as u32 - 1).unwrap().1 as u64,
+                len
+            );
+            assert!(crate::worker::capacity(len, None, 100 << 30).is_none());
+            assert!(crate::transfer::staging_ms(len) > 120_000);
+        }
     }
 
     #[test]

@@ -330,7 +330,7 @@ fn fault_gen() -> Gen<FrameFault> {
             r#gen::constant_from(vec![
                 FrameFault::Tag(0),
                 FrameFault::Tag(9),
-                FrameFault::Tag(29),
+                FrameFault::Tag(30),
             ]),
         ),
         (
@@ -492,7 +492,7 @@ fn p_farm_1_frames_and_manifests() {
             data.len(),
             "P-FARM-1: manifest length"
         );
-        assert!(manifest.chunks.len() <= 512);
+        assert!(manifest.chunks.len() <= ba_farm::manifest::MAX_CHUNKS);
         assert_eq!(
             manifest.chunks.last().expect("chunks").len as usize,
             case.len - (manifest.chunks.len() - 1) * manifest.chunks[0].len as usize

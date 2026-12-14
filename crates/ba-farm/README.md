@@ -62,7 +62,7 @@ therefore need local disk space for a copy of the runtime. A Windows
 GPU request does not silently switch to the CPU lane.
 
 The supported input is a self-contained, uncompressed exact copy (up to
-512 MiB). The exporter checks live RNA, packed state, the native BPath walk
+64 GiB). The exporter checks live RNA, packed state, the native BPath walk
 and reload identity. External assets, linked libraries, simulations, scene
 actions, dirty image data or unsafe output nodes stay local. Pack external
 assets before retrying. The supported output is 8-bit RGB/RGBA PNG, up to
@@ -93,8 +93,22 @@ configuration directory is read by the broker on activation. For example:
 {"relay":true,"mdns":false,"device":"CPU"}
 ```
 
-`relay` permits the built-in iroh relay origins and a 256 MiB per-run home
-budget including results. Enable it on both sides for relay fallback. `mdns`
+To limit one worker to 8 GiB per scene, set `"max_scene_bytes":8589934592`
+in its policy. Omit it for the 64 GiB protocol envelope. Home maps private
+copies and workers stream verified leaves (up to 4 MiB) into a private spool.
+The 8 GiB `iroh-blobs` retention budget is independent: old leaves can be
+evicted while a larger scene is staged. Workers check free disk for the spool,
+cold cache and, on macOS and Windows, a private sandbox copy. Allow additional
+space for runtime files and outputs. Staging time scales with input size.
+
+Check `ba status` → `farm.jobs[].ineligibility` and the render receipt's
+`farm_ineligibility` when all frames stayed home. `worker_quota` and
+`insufficient_disk` include `required_bytes` and `available_bytes`.
+`transfer_slower_than_local` includes the estimated times. Sequence receipts
+also report `frame_reuse.enabled` and its first disabling `reason`.
+
+`relay` permits the built-in iroh relay origins. Enable it on both sides
+for relay fallback; `relay_bytes` tracks usage including results. `mdns`
 opts in to local-IP discovery, never trust. `device` can pin a local profile;
 when absent the broker considers the normal GPU policy and supported devices.
 `loopback:true` is an isolated test mode, incompatible with relay and mDNS.

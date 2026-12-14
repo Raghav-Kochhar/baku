@@ -1,12 +1,12 @@
-//! A worker dials one pinned home. The renderer sees verified scene bytes
-//! and a closed numeric recipe, never control frames, requests or paths.
+//! A worker dials one pinned home. The launcher sees a private verified
+//! spool and a closed numeric recipe, never control frames or peer paths.
 use crate::{
     CancellationToken, Hash, Id, Recipe, Unit,
     broker::Cohort,
     endpoint::Network,
     invite::Invite,
     link::{HEARTBEAT_MS, HELLO, Hello, LEASE_MS, Link},
-    manifest::{Chunk, Manifest},
+    manifest::Manifest,
     random, sha256,
     store::Store,
     transfer::{Expected, MAX_IMAGE, MAX_SCENE, Scope, Traffic},
@@ -41,11 +41,33 @@ pub trait Renderer: Send + Sync + 'static {
     fn busy(&self) -> bool;
     fn render(
         &self,
-        scene: Arc<[u8]>,
+        scene: Arc<tempfile::TempPath>,
         recipe: Recipe,
         unit: Unit,
         stop: CancellationToken,
     ) -> impl Future<Output = Result<Vec<u8>, Reason>> + Send;
+}
+
+pub(crate) fn capacity(logical: u64, quota: Option<u64>, free: u64) -> Option<(bool, u64, u64)> {
+    if let Some(limit) = quota
+        && logical > limit
+    {
+        return Some((true, logical, limit));
+    }
+    // Reserve for the spool and a cold cache, plus the private copy on
+    // Windows and Metal. This is a conservative preflight, not a disk lock.
+    let copies = if cfg!(any(windows, target_os = "macos")) {
+        2
+    } else {
+        1
+    };
+    let required = logical * copies + logical.min(crate::store::DEFAULT_BUDGET);
+    (required > free).then_some((false, required, free))
+}
+
+pub(crate) fn capacity_detail(quota: bool, required: u64, available: u64) -> Value {
+    json!({"reason": if quota {"worker_quota"} else {"insufficient_disk"},
+        "required_bytes":required, "available_bytes":available})
 }
 
 struct Status {
@@ -55,6 +77,7 @@ struct Status {
     leased: Vec<i32>,
     input: u64,
     hits: u64,
+    refusal: Option<Value>,
 }
 
 pub struct Worker<R> {
@@ -63,6 +86,8 @@ pub struct Worker<R> {
     trust: Mutex<Trust>,
     cohort: Cohort,
     cache: Store,
+    spool: PathBuf,
+    quota: Option<u64>,
     renderer: R,
     status: Mutex<Status>,
 }
@@ -71,9 +96,8 @@ pub struct Session(Link);
 
 struct Work {
     scope: Scope,
-    scene: Arc<[u8]>,
+    scene: Arc<tempfile::TempPath>,
     recipe: Recipe,
-    pins: Vec<Chunk>,
     traffic: Traffic,
 }
 
@@ -87,6 +111,7 @@ impl<R: Renderer> Worker<R> {
     ) -> Result<Self> {
         ensure!(cohort.valid(), "unknown build");
         let endpoint = net.bind(trust.key()).await?;
+        let spool = cache.clone();
         let cache = Store::open(&cache).await?;
         Ok(Self {
             net,
@@ -95,6 +120,8 @@ impl<R: Renderer> Worker<R> {
             cohort,
             renderer,
             cache,
+            spool,
+            quota: None,
             status: Mutex::new(Status {
                 conn: None,
                 state: "warming",
@@ -102,8 +129,15 @@ impl<R: Renderer> Worker<R> {
                 leased: vec![],
                 input: 0,
                 hits: 0,
+                refusal: None,
             }),
         })
+    }
+
+    /// Optional per-offer logical byte limit, independent of CAS retention.
+    pub fn with_scene_quota(mut self, bytes: Option<u64>) -> Self {
+        self.quota = bytes;
+        self
     }
 
     pub fn id(&self) -> EndpointId {
@@ -120,7 +154,7 @@ impl<R: Renderer> Worker<R> {
             .unwrap_or(("unknown", None));
         json!({"role":"worker","epoch":trust.epoch(),"workers":[{
             "id":self.id().to_string(),"cycles":self.cohort.device.backend(),
-            "state":s.state,"reason":s.reason,"leased":s.leased,"path":path,
+            "state":s.state,"reason":s.reason,"ineligibility":s.refusal,"leased":s.leased,"path":path,
             "rtt_ms":rtt.map(|d|d.as_millis()),"rtt_us":rtt.map(|d|d.as_micros()),
             "cache_hit_bytes":s.hits,"input_bytes_sent":s.input
         }],"jobs":[]})
@@ -334,9 +368,9 @@ impl<R: Renderer> Worker<R> {
                 bail!("expected offer")
             };
             ensure!(
-                (1..=65536).contains(&manifest_len)
+                (1..=crate::manifest::MAX_DESCRIPTOR as u64).contains(&manifest_len)
                     && (1..=MAX_SCENE as u64).contains(&logical_bytes)
-                    && (1..=120_000).contains(&expires_ms),
+                    && (1..=crate::transfer::staging_ms(logical_bytes)).contains(&expires_ms),
                 "oversize offer"
             );
             let scope = Scope {
@@ -353,7 +387,7 @@ impl<R: Renderer> Worker<R> {
                 .await?;
                 expect_release(link, offer).await?;
             } else {
-                self.status.lock().unwrap().state = "warming";
+                self.status.lock().unwrap().state = "staging";
                 let work = timeout(
                     Duration::from_millis(expires_ms.into()),
                     self.stage(
@@ -367,9 +401,6 @@ impl<R: Renderer> Worker<R> {
                 )
                 .await??;
                 if let Some(mut work) = work {
-                    for chunk in &work.pins {
-                        self.cache.pin(chunk).await?;
-                    }
                     let result = async {
                         link.send(Message::Prepared {
                             offer,
@@ -380,9 +411,6 @@ impl<R: Renderer> Worker<R> {
                         self.leases(link, &mut work).await
                     }
                     .await;
-                    for chunk in &work.pins {
-                        self.cache.unpin(chunk).await?;
-                    }
                     self.renderer.retire().await;
                     warmed = false;
                     result?;
@@ -405,6 +433,27 @@ impl<R: Renderer> Worker<R> {
         logical: u64,
     ) -> Result<Option<Work>> {
         let offer = scope.offer;
+        self.status.lock().unwrap().refusal = None;
+        let Ok(free) = fs2::available_space(&self.spool) else {
+            self.status.lock().unwrap().refusal = Some(json!({"reason":"cache_unavailable"}));
+            link.send(Message::Decline {
+                offer,
+                reason: Reason::CacheFull,
+            })
+            .await?;
+            return Ok(None);
+        };
+        if let Some((quota, required, available)) = capacity(logical, self.quota, free) {
+            self.status.lock().unwrap().refusal = Some(capacity_detail(quota, required, available));
+            link.send(Message::Capacity {
+                offer,
+                quota,
+                required,
+                available,
+            })
+            .await?;
+            return Ok(None);
+        }
         let mut traffic = Traffic::default();
         let seq = link
             .send(Message::Need {
@@ -428,7 +477,17 @@ impl<R: Renderer> Worker<R> {
                 && manifest.recipe.dimensions().is_some(),
             "incompatible manifest"
         );
-        let mut scene = Vec::with_capacity(logical as usize);
+        // The spool owns the complete scene. CAS retention can evict old leaves
+        // while staging a bundle larger than the store, even during this offer.
+        use sha2::{Digest, Sha256};
+        use tokio::io::AsyncWriteExt;
+        let (file, path) = tempfile::Builder::new()
+            .prefix("scene-")
+            .suffix(".blend")
+            .tempfile_in(&self.spool)?
+            .into_parts();
+        let mut scene = tokio::fs::File::from_std(file);
+        let mut hash = Sha256::new();
         let mut hits = 0;
         for (i, chunk) in manifest.chunks.iter().enumerate() {
             if self.renderer.busy() {
@@ -469,17 +528,24 @@ impl<R: Renderer> Worker<R> {
                 }
                 bytes
             };
-            scene.extend_from_slice(&data);
+            // Both Store::get and Traffic::receive verify the leaf's dual hashes.
+            hash.update(&data);
+            scene.write_all(&data).await?;
         }
-        manifest.verify(&scene)?;
+        scene.flush().await?;
+        ensure!(
+            scene.metadata().await?.len() == logical
+                && Hash::from(hash.finalize()) == manifest.sha256,
+            "assembled scene mismatch"
+        );
+        drop(scene);
         let mut status = self.status.lock().unwrap();
         status.input += traffic.input;
         status.hits += hits;
         Ok(Some(Work {
             scope,
-            scene: scene.into(),
+            scene: Arc::new(path),
             recipe: manifest.recipe,
-            pins: manifest.chunks,
             traffic,
         }))
     }
@@ -708,5 +774,33 @@ async fn expect_release(link: &mut Link, offer: Id) -> Result<()> {
             Message::Renew { .. } => continue,
             _ => bail!("expected release"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quota_and_filesystem_are_distinct_byte_limits() {
+        let size = 2_801_826_229;
+        let (quota, required, available) = capacity(size, None, 500).unwrap();
+        assert!(!quota);
+        let copies = if cfg!(any(windows, target_os = "macos")) {
+            3
+        } else {
+            2
+        };
+        assert_eq!(
+            capacity_detail(quota, required, available),
+            json!({
+                "reason":"insufficient_disk", "required_bytes":size*copies, "available_bytes":500,
+            })
+        );
+        assert_eq!(
+            capacity(size, Some(size - 1), u64::MAX),
+            Some((true, size, size - 1))
+        );
+        assert!(capacity(size, Some(size), required).is_none());
     }
 }

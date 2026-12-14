@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use ba_commands::handlers::jobs;
 use ba_farm::{
-    Hash, Id, MAX_IMAGE, MAX_SCENE, Unit,
+    Hash, Id, MAX_IMAGE, Unit,
     broker::{Event, Home, RunHandle},
 };
 use ba_protocol::{
@@ -46,6 +46,10 @@ enum Open {
 #[derive(Serialize, Deserialize)]
 enum Reply {
     Local,
+    DiskFull {
+        required: u64,
+        available: u64,
+    },
     Upload,
     Render {
         attempt: Id,
@@ -57,7 +61,7 @@ enum Reply {
         elapsed_ms: u64,
         done: u32,
     },
-    Complete(Option<ba_farm::Device>),
+    Complete(Option<ba_farm::Device>, Option<serde_json::Value>),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -210,9 +214,18 @@ fn session(mut s: Stream, root: &Path, home: &Home, rt: &Handle) -> Result<()> {
     if !home.ready(generation, spec.recipe.device) {
         return write(&mut s, &Reply::Local);
     }
+    let available = home.available_bytes()?;
+    if size > available {
+        return write(
+            &mut s,
+            &Reply::DiskFull {
+                required: size,
+                available,
+            },
+        );
+    }
     write(&mut s, &Reply::Upload)?;
-    let scene = body(&mut s, size, MAX_SCENE)?;
-    let Some(mut run) = home.start(spec, generation, scene)? else {
+    let Some(mut run) = home.start_stream(spec, generation, size, &mut s)? else {
         return write(&mut s, &Reply::Local);
     };
     s.set_read_timeout(Some(RENDER))?;
@@ -285,7 +298,7 @@ fn drive(
                 )?;
                 s.write_all(&png)?;
             }
-            Event::Complete => return write(s, &Reply::Complete(run.mixed())),
+            Event::Complete => return write(s, &Reply::Complete(run.mixed(), run.home_only())),
         }
     }
 }
@@ -295,13 +308,13 @@ pub(super) struct Client {
     pub session: String,
 }
 
-fn failed(_: impl std::fmt::Display) -> CommandError {
+fn failed(error: impl std::fmt::Display) -> CommandError {
     if jobs::is_cancelled() {
         CommandError::new(ErrorCode::JobCancelled, "Render cancelled")
     } else {
         CommandError::new(
             ErrorCode::BlenderError,
-            "Render broker lost the run before publication",
+            format!("Render broker lost the run before publication: {error}"),
         )
         .with_hint("Check ba status and retry the render.")
     }
@@ -320,18 +333,38 @@ fn broker_wait<T>(exchange: impl FnOnce() -> T) -> T {
 }
 
 impl FarmClient for Client {
-    fn available(&self, _: &str) -> bool {
-        farm::generation(&self.root, &self.session)
-            .ok()
+    fn available(&self, session: &str) -> bool {
+        self.ineligible(session).is_none()
+    }
+
+    fn ineligible(&self, _: &str) -> Option<&'static str> {
+        if !matches!(farm::generation(&self.root, &self.session), Ok(Some(_))) {
+            return Some("session_not_granted");
+        }
+        let Some(snapshot) = farm::snapshot(&self.root, true) else {
+            return Some("broker_offline");
+        };
+        if snapshot["role"] != "home" {
+            return Some("broker_unavailable");
+        }
+        if snapshot["stale"] != false {
+            return Some("stale_broker");
+        }
+        let mut reason = "worker_offline";
+        for worker in snapshot["workers"]
+            .as_array()
+            .into_iter()
             .flatten()
-            .is_some()
-            && farm::snapshot(&self.root, true).is_some_and(|v| {
-                v["role"] == "home"
-                    && v["stale"] == false
-                    && v["workers"].as_array().is_some_and(|a| {
-                        a.iter().any(|p| p["id"] != "home" && p["state"] == "idle")
-                    })
-            })
+            .filter(|p| p["id"] != "home")
+        {
+            match worker["state"].as_str() {
+                Some("idle") => return None,
+                Some("offline") => (),
+                _ if worker["reason"] == "no_sandbox" => reason = "no_sandbox",
+                _ => reason = "worker_busy",
+            }
+        }
+        Some(reason)
     }
 
     fn local_only(&self, _: &str, reason: &'static str) {
@@ -352,10 +385,10 @@ impl FarmClient for Client {
         lane: &mut dyn RenderLane,
     ) -> Result<Outcome, CommandError> {
         let Ok(Some(generation)) = farm::generation(&self.root, &self.session) else {
-            return Ok(Outcome::Local("local_only"));
+            return Ok(Outcome::Local("session_not_granted"));
         };
         let Ok(mut socket) = connect(&farm::session_path(&self.root)) else {
-            return Ok(Outcome::Local("local_only"));
+            return Ok(Outcome::Local("broker_offline"));
         };
         let mut spec = spec.clone();
         spec.session.clone_from(&self.session);
@@ -371,11 +404,24 @@ impl FarmClient for Client {
             bytes: scene.len() as u64,
         };
         write(&mut socket, &open).map_err(failed)?;
-        if !matches!(
-            broker_wait(|| read::<Reply>(&mut socket)).map_err(failed)?,
-            Reply::Upload
-        ) {
-            return Ok(Outcome::Local("local_only"));
+        match broker_wait(|| read::<Reply>(&mut socket)).map_err(failed)? {
+            Reply::Upload => (),
+            Reply::Local => return Ok(Outcome::Local("no_compatible_worker")),
+            Reply::DiskFull {
+                required,
+                available,
+            } => return Err(CommandError::new(
+                ErrorCode::InvalidState,
+                format!(
+                    "Cannot stage farm scene on home: need {required} bytes, {available} available"
+                ),
+            )
+            .with_details(
+                serde_json::json!({"reason":"insufficient_disk","worker":"home",
+                "required_bytes":required,"available_bytes":available}),
+            )
+            .with_hint("Free disk space in the farm state directory and retry.")),
+            _ => return Err(failed("invalid upload response")),
         }
         socket.set_read_timeout(Some(RENDER)).map_err(failed)?;
         socket.set_write_timeout(Some(RENDER)).map_err(failed)?;
@@ -394,14 +440,16 @@ impl FarmClient for Client {
             }
         });
         let result = (|| {
-            broker_wait(|| socket.write_all(scene)).map_err(failed)?;
+            broker_wait(|| std::io::copy(&mut &scene[..], &mut socket)).map_err(failed)?;
             let mut delivered = 0;
             loop {
                 if jobs::is_cancelled() {
                     return Err(failed("cancelled"));
                 }
                 match broker_wait(|| read(&mut socket)).map_err(failed)? {
-                    Reply::Local if delivered == 0 => return Ok(Outcome::Local("local_only")),
+                    Reply::Local if delivered == 0 => {
+                        return Ok(Outcome::Local("worker_unavailable"));
+                    }
                     Reply::Render { attempt, unit } => {
                         let start = Instant::now();
                         let started_us = super::timestamp_us();
@@ -428,7 +476,10 @@ impl FarmClient for Client {
                         lane.verified(unit, &png, elapsed_ms)?;
                         delivered = done;
                     }
-                    Reply::Complete(other) if delivered == total as u32 => {
+                    Reply::Complete(other, refusal) if delivered == total as u32 => {
+                        if let Some(detail) = refusal {
+                            return Ok(Outcome::HomeOnly(detail));
+                        }
                         return Ok(other.map_or(Outcome::Complete, Outcome::Mixed));
                     }
                     _ => return Err(failed("invalid local receipt")),
@@ -438,5 +489,31 @@ impl FarmClient for Client {
         drop(guard);
         let _ = pump.join();
         result
+    }
+}
+
+#[test]
+fn preflight_distinguishes_grant_broker_and_worker_state() {
+    let root = tempfile::tempdir().unwrap();
+    let client = Client {
+        root: root.path().into(),
+        session: "film".into(),
+    };
+    assert_eq!(client.ineligible("film"), Some("session_not_granted"));
+    farm::grant(root.path(), "film").unwrap();
+    assert_eq!(client.ineligible("film"), Some("broker_offline"));
+    for (state, expected) in [
+        ("offline", Some("worker_offline")),
+        ("rendering", Some("worker_busy")),
+        ("idle", None),
+    ] {
+        farm::publish(
+            root.path(),
+            &serde_json::json!({"role":"home","workers":[
+                {"id":"home","state":"idle"},{"id":"remote","state":state}
+            ]}),
+        )
+        .unwrap();
+        assert_eq!(client.ineligible("film"), expected);
     }
 }
