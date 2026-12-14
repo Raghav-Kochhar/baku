@@ -1592,7 +1592,7 @@ pub fn handle_physics(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Va
         // overwrite: false keeps a complete cache: the GPU bake then reports the object
         // skipped (reason "already_baked") instead of rewriting its frames.
         return super::fluid_gpu::run_gpu_fluid_bake(
-            ctx.engine,
+            ctx,
             &objects,
             frame_start,
             frame_end,

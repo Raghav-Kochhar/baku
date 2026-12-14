@@ -46,8 +46,8 @@ pub fn run(globals: &Globals, args: &[String]) -> i32 {
 
     let result = match sub.as_str() {
         "presets" => run_presets(rest),
-        "solve" => run_solve(rest),
-        "bench" => run_bench(rest),
+        "solve" => run_solve(globals, rest),
+        "bench" => run_bench(globals, rest),
         other => {
             Err(CliError::parse(format!("unknown fluid subcommand '{other}'")).with_hint(USAGE))
         }
@@ -469,7 +469,7 @@ impl SolveOptions {
     }
 }
 
-fn run_solve(args: &[String]) -> Result<serde_json::Value, CliError> {
+fn run_solve(globals: &Globals, args: &[String]) -> Result<serde_json::Value, CliError> {
     let options = SolveOptions::parse(args)?;
     let gas = options.scene.is_gas();
     let plan = ScenePlan::build(
@@ -510,6 +510,7 @@ fn run_solve(args: &[String]) -> Result<serde_json::Value, CliError> {
         })?;
     }
 
+    let admission = crate::gpu_cmd::acquire(globals, "fluid.solve")?;
     let started = Instant::now();
     let mut step_ms_sum = 0.0f64;
     let mut mesh_ms_sum = 0.0f64;
@@ -610,6 +611,7 @@ fn run_solve(args: &[String]) -> Result<serde_json::Value, CliError> {
     Ok(serde_json::json!({
         "ok": true,
         "command": "fluid.solve",
+        "gpu_wait_ms": crate::gpu_cmd::wait_ms(&admission),
         "scene": options.scene.label(),
         "preset": preset,
         "resolution": resolution,
@@ -698,8 +700,9 @@ impl BenchOptions {
     }
 }
 
-fn run_bench(args: &[String]) -> Result<serde_json::Value, CliError> {
+fn run_bench(globals: &Globals, args: &[String]) -> Result<serde_json::Value, CliError> {
     let options = BenchOptions::parse(args)?;
+    let admission = crate::gpu_cmd::acquire(globals, "fluid.bench")?;
     let report = if options.scene.is_gas() {
         bench_scene::run_gas_benchmark(options.resolution, options.frames)
     } else {
@@ -711,7 +714,10 @@ fn run_bench(args: &[String]) -> Result<serde_json::Value, CliError> {
         )
     }
     .map_err(fluid_to_cli)?;
-    serde_json::to_value(report).map_err(|error| CliError::internal(error.to_string()))
+    let mut value =
+        serde_json::to_value(report).map_err(|error| CliError::internal(error.to_string()))?;
+    value["gpu_wait_ms"] = crate::gpu_cmd::wait_ms(&admission).into();
+    Ok(value)
 }
 
 // ---------------------------------------------------------------------------

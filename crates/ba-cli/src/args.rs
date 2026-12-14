@@ -415,6 +415,9 @@ pub fn subcommand_help(command: &str, first: Option<&String>) -> Option<&'static
             "  verify [--project DIR]                                 re-verify lock, blobs & index\n",
             "  remove <id> [--project DIR]                            remove from lock & re-index\n"
         ),
+        "gpu" => {
+            "Usage: ba gpu status | ba [--session NAME] gpu run -- PROGRAM [ARG...]\nRun an external GPU workload in the host queue. Baku renders and fluid solves already queue.\n"
+        }
         "fluid" => concat!(
             "Usage: ba fluid <presets|solve|bench> [OPTIONS]\n\n",
             "Run the standalone pure-Rust + WGSL GPU fluid solver: no Blender daemon, no Python.\n",

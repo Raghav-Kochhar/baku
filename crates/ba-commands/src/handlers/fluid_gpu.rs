@@ -16,6 +16,7 @@
 //! first simulated frame, so a daemon that never runs a GPU fluid bake never
 //! initialises a graphics driver.
 
+use crate::CommandContext;
 use ba_fluid_gpu::bench_scene;
 use ba_fluid_gpu::collider::Collider;
 use ba_fluid_gpu::config::{
@@ -27,7 +28,6 @@ use ba_fluid_gpu::mesher::FluidMesh;
 use ba_fluid_gpu::session::FluidSession;
 use ba_fluid_gpu::{FluidError, MAX_GRID_RES, MIN_GRID_RES};
 use ba_protocol::{CommandError, ErrorCode};
-use blender_sys::BlenderEngine;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -116,7 +116,7 @@ pub fn shader_preset_json(name: &str) -> Result<Value, CommandError> {
 /// run with a root writes its cache under it). A caller with no resolved directories
 /// passes [`CacheDirs::default`] and the request's own paths are expanded instead.
 pub fn run_gpu_fluid_script(
-    engine: &BlenderEngine,
+    ctx: &CommandContext<'_>,
     params: &Value,
     dirs: &CacheDirs,
 ) -> Result<Value, CommandError> {
@@ -191,7 +191,7 @@ pub fn run_gpu_fluid_script(
             };
             let overwrite = overwrite_flag(map, &gpu_fluid)?;
             run_gpu_fluid_bake(
-                engine,
+                ctx,
                 &objects,
                 frame_start,
                 frame_end,
@@ -250,7 +250,7 @@ struct GpuFluidPlan {
 /// exactly as it is and reported as skipped, and the scene is never touched before the
 /// whole range has simulated and its cache files have been written.
 pub fn run_gpu_fluid_bake(
-    engine: &BlenderEngine,
+    ctx: &CommandContext<'_>,
     objects: &[String],
     frame_start: i64,
     frame_end: i64,
@@ -260,6 +260,7 @@ pub fn run_gpu_fluid_bake(
 ) -> Result<Value, CommandError> {
     let (frame_count, first_frame) = frame_window(frame_start, frame_end)?;
 
+    let engine = ctx.engine;
     let blend_file = engine.file_path();
     let plan = gpu_fluid_plan(&blend_file, gpu_fluid, dirs)?;
     let GpuFluidPlan {
@@ -376,6 +377,7 @@ pub fn run_gpu_fluid_bake(
         create_dir("bfluid_dir", dir)?;
     }
 
+    let _slot = super::gpu::solver_slot(ctx.config)?;
     let started = Instant::now();
     let mut step_ms = 0.0f64;
     let mut mesh_ms = 0.0f64;

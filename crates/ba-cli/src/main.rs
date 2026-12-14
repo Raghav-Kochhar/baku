@@ -11,6 +11,7 @@ mod client;
 mod edit;
 mod extension_cmd;
 mod fluid_cmd;
+mod gpu_cmd;
 mod output;
 mod registry_cmds;
 mod session;
@@ -93,6 +94,7 @@ fn dispatch(argv: &[String]) -> i32 {
         #[cfg(feature = "farm")]
         Invocation::Worker(list) => worker::run(&globals, &list),
         Invocation::Mcp(args) => run_mcp(&globals, args),
+        Invocation::Run { cmd, args } if cmd == "gpu" => gpu_cmd::run(&globals, &args),
         Invocation::Run { cmd, args } if cmd == "edit" => edit::run(&globals, &args),
         // The task system's words exist only while config `tasks` is on (plus the farm view of
         // `status` when config `farm` is); the config is read for them alone.

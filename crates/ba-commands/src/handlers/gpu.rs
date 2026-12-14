@@ -646,6 +646,35 @@ pub fn acquire() -> Result<(), CommandError> {
         Some(scope) if scope.held.is_none() => scope.settings.clone(),
         _ => None,
     });
+    acquire_with(pending)
+}
+
+/// The editor can be CPU-only while the script invokes a wgpu solver.
+/// Borrow an existing slot, or release our own before a subsequent render
+/// dispatches to a separate process (which must acquire its own slot).
+pub(super) struct SolverSlot(bool);
+
+impl Drop for SolverSlot {
+    fn drop(&mut self) {
+        if self.0 {
+            release_slot();
+        }
+    }
+}
+
+pub(super) fn solver_slot(config: &BaConfig) -> Result<SolverSlot, CommandError> {
+    if SCOPE.with(|s| {
+        s.borrow()
+            .as_ref()
+            .is_some_and(|scope| scope.held.is_some())
+    }) {
+        return Ok(SolverSlot(false));
+    }
+    acquire_with(settings(config, true))?;
+    Ok(SolverSlot(true))
+}
+
+fn acquire_with(pending: Option<Settings>) -> Result<(), CommandError> {
     let Some(settings) = pending else {
         return Ok(());
     };
@@ -1115,6 +1144,29 @@ mod tests {
     #[test]
     fn acquire_outside_a_command_is_a_no_op() {
         acquire().unwrap();
+    }
+
+    #[test]
+    fn cpu_editor_solver_shares_render_admission_and_releases_before_dispatch() {
+        let (s, _dir) = test_settings("solver-slot", 1);
+        let config = BaConfig {
+            gpu_slots: 1,
+            gpu_slot_prefix: Some(s.prefix.clone()),
+            gpu_min_free_mib: 0,
+            ..Default::default()
+        };
+        let result = run_command(None, || {
+            let slot = solver_slot(&config)?;
+            assert!(gpu_slot::try_acquire(&s.prefix, 1).unwrap().is_none());
+            drop(solver_slot(&config)?);
+            assert!(gpu_slot::try_acquire(&s.prefix, 1).unwrap().is_none());
+            drop(slot);
+            assert!(gpu_slot::try_acquire(&s.prefix, 1).unwrap().is_some());
+            Ok(json!({}))
+        })
+        .unwrap();
+        assert_eq!(result["gpu_slot"]["slot"], 1);
+        assert!(result["gpu_wait_ms"].is_number());
     }
 
     #[test]

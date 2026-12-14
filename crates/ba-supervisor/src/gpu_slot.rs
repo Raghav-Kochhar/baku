@@ -710,6 +710,33 @@ fn open_existing(path: &Path) -> Option<File> {
     OpenOptions::new().read(true).open(path).ok()
 }
 
+/// Best-effort read-only view of the same priority/FIFO queue as admission.
+/// Dead waiters leave unlocked files until the next scan; never count those.
+pub fn queue_holders(prefix: &Path) -> io::Result<Vec<Option<Holder>>> {
+    let dir = queue_dir(prefix);
+    let entries = match std::fs::read_dir(&dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        other => other?,
+    };
+    let mut paths = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(TICKET_SUFFIX))
+        .map(|entry| entry.path())
+        .collect::<Vec<_>>();
+    paths.sort();
+    let mut holders = Vec::new();
+    for path in paths {
+        if let Some(file) = open_existing(&path) {
+            if try_lock(&file)? {
+                unlock(&file);
+            } else {
+                holders.push(read_holder(&path));
+            }
+        }
+    }
+    Ok(holders)
+}
+
 /// Live tickets ahead of `ticket` and live tickets in all, removing the tickets whose waiter
 /// died: those are no longer locked. Call it under the admit lock.
 fn scan(dir: &Path, ticket: &Ticket) -> io::Result<(usize, usize)> {

@@ -3735,7 +3735,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                 let started = Instant::now();
                 let result = with_session(|ctx, stats| {
                     let result = fluid_gpu::run_gpu_fluid_script(
-                        ctx.engine,
+                        ctx,
                         &params,
                         &fluid_gpu::CacheDirs::default(),
                     );
@@ -3764,7 +3764,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                     Err(error) => Err(error),
                     Ok(dirs) => {
                         note_rna_writes(ctx);
-                        let result = fluid_gpu::run_gpu_fluid_script(ctx.engine, &params, &dirs);
+                        let result = fluid_gpu::run_gpu_fluid_script(ctx, &params, &dirs);
                         let uploaded = uploaded_frames(&result);
                         if uploaded {
                             ctx.state.dirty = true;
