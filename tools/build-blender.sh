@@ -325,6 +325,19 @@ if [ -z "${BLENDER_LIBDIR:-}" ] && [ ! -e "${LIBDIR}/.git" ]; then
 fi
 [ -d "${LIBDIR}" ] || { echo "No lib dir at ${LIBDIR}: set BLENDER_LIBDIR to Blender's precompiled libs" >&2; exit 1; }
 
+# discover_nodes.py runs at build time even with WITH_PYTHON=OFF. Rocky 8 may
+# have no python3 on PATH; Blender's pinned dependencies include one.
+build_python=""
+for candidate in "$(command -v python3 || true)" "$LIBDIR"/python/bin/python3.[0-9]*; do
+  [ -x "$candidate" ] && [[ "$candidate" != *-config ]] || continue
+  if "$candidate" -B -c 'import os, re, sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+    build_python="$candidate"
+    break
+  fi
+done
+[ -n "$build_python" ] || { echo "Blender node generation needs Python 3.9+ on PATH or in $LIBDIR/python/bin" >&2; exit 1; }
+echo "Build-only Python for Blender node generation: $build_python"
+
 # Blender's stock libusd_ms links Python (and X11/GL on Linux). If LIBDIR's USD still carries
 # Python or X11/GL/Vulkan/Metal, build a Python/GL/X11/Vulkan/Metal-free OpenUSD v26.08 overlay
 # via tools/build-usd-nopy.sh so WITH_PYTHON=OFF ships zero CPython and zero X11/GL dependencies.
@@ -484,6 +497,7 @@ cmake -S "${BLENDER_DIR}" -B "${BUILD_DIR}" -G Ninja \
   -DWITH_CODEC_SNDFILE=ON \
   -DWITH_PYTHON=OFF \
   -DWITH_PYTHON_INSTALL=OFF \
+  -DPYTHON_EXECUTABLE:FILEPATH="$build_python" \
   -DWITH_CYCLES=ON \
   -DWITH_MOD_FLUID=ON \
   -DWITH_FREESTYLE=ON \
