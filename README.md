@@ -9,13 +9,26 @@ Agents write [Psychoscript](https://github.com/anomalyco/psychoscript). Blender 
 
 No add-on, no arbitrary Python: agents get a confined language, exact rollback and snapshots in a headless Blender that stays warm.
 
-Runs on Linux x86_64 and macOS on Apple silicon. For Windows x64, see the [source build](tools/windows.md).
+Runs on Linux x86_64, macOS on Apple silicon, and Windows x64. For a Windows source build, see [tools/windows.md](tools/windows.md).
 
 ## Install
+
+Linux and macOS:
 
 ```sh
 curl -fsSL https://anoma.ly/release/baku/cli/stable/install | sh
 ```
+
+Windows x64 (PowerShell 5.1 or 7):
+
+```powershell
+irm https://anoma.ly/release/baku/cli/stable/install-ps1 | iex
+```
+
+On Windows the installer puts Baku under `%LOCALAPPDATA%\baku` and links
+`%LOCALAPPDATA%\baku\bin\ba.cmd` into the user PATH; open a new terminal to run
+`ba`. Git Bash does not execute `.cmd` shims by bare name, so call `ba.cmd`
+there or add a wrapper for `%LOCALAPPDATA%\baku\current\bin\ba.exe`.
 
 In a sandbox where `~/.baku` isn't writable, run `ba` with `BAKU_RUNTIME_DIR=/tmp/baku`.
 
@@ -27,9 +40,10 @@ Paste this to your agent:
 Set up Baku, a headless Blender for agents
 (https://github.com/anomalyco/baku):
 1. Install it:
-   curl -fsSL https://anoma.ly/release/baku/cli/stable/install | sh
+   Linux/macOS: curl -fsSL https://anoma.ly/release/baku/cli/stable/install | sh
+   Windows x64 (PowerShell): irm https://anoma.ly/release/baku/cli/stable/install-ps1 | iex
 2. Add the skill: copy ~/.local/share/baku/current/skills/baku into your
-   skills folder.
+   skills folder (Windows: %LOCALAPPDATA%\baku\current\skills\baku).
 3. Connect it: use the ba CLI, or add the MCP server "baku" with
    the command: ba mcp --session film7-shot04
    Replace film7-shot04 with a unique name. Without --session or
@@ -37,6 +51,8 @@ Set up Baku, a headless Blender for agents
    For OpenCode, use this global mcp.servers.baku entry to share one
    process across folders, with independent Blender sessions:
    {"type":"local","command":["ba","mcp"],"cwd":"~","pool":true}
+   On Windows, if the OpenCode service cannot resolve ba from the updated
+   PATH, use %LOCALAPPDATA%\baku\current\bin\ba.exe as the command.
    Stateless MCP has no default session: create one with
    session_open({session:"film7-shot04",path}) or session_reset({}).
    A supplied name creates or replaces its scene. Omit it for a new id.

@@ -1,5 +1,27 @@
 # Windows x64
 
+## Install a release
+
+PowerShell 5.1 or 7 on Windows 10 1809+ or Windows 11, x64:
+
+```powershell
+irm https://anoma.ly/release/baku/cli/stable/install-ps1 | iex
+```
+
+The installer verifies the signed release, installs under
+`%LOCALAPPDATA%\baku\versions\<version>` with `current` pointing at it, and
+links `%LOCALAPPDATA%\baku\bin\ba.cmd` on the user PATH. Open a new terminal to
+run `ba`. Git Bash does not execute `.cmd` shims by bare name: use `ba.cmd`,
+or add a wrapper for `%LOCALAPPDATA%\baku\current\bin\ba.exe`. In OpenCode, use
+`%LOCALAPPDATA%\baku\current\bin\ba.exe` as the MCP command if the service
+cannot resolve `ba` on PATH. The bundled skill is under
+`%LOCALAPPDATA%\baku\current\skills\baku`; see the
+[README](../README.md#set-up-your-agent) for agent setup.
+
+The rest of this page covers building from source.
+
+## Build from source
+
 Use 64-bit PowerShell 5.1 or 7, Git with Git LFS, stable Rust (`x86_64-pc-windows-msvc`),
 and VS 2022 Build Tools with Desktop development with C++, Windows SDK and CMake tools
 (includes Ninja). The scripts import `vcvars64.bat` automatically. Use a short local
