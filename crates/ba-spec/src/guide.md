@@ -7,12 +7,12 @@ Model
   Open a .blend once. Edit the live scene with
   bpy-identical JavaScript in script.run (D = bpy.data, C = bpy.context; no Python), save,
   render, look at the images. Never reopen a source .blend twice.
-  A round is one script.run. Put the edit in code and the repeatable tail in post:
+  A round is one script.run. For a milestone copy and preview, use post:
   {root:"//",code:"D.objects.get('Hero').location=[1,0,0]",
    post:{save:"//take01.blend",preview:{reference:"//target.png"},
          log:{path:"takes.jsonl",entry:{round:1,rationale:"shift right"}}}}
   // is the open .blend's directory. save writes a fresh copy without switching files.
-  Use a new name each round (take02.blend); existing output paths are refused.
+  Choose a fresh path; existing outputs are refused. Use snapshots for routine rollback.
   preview uses render.frame; with save, it defaults to a sibling PNG at scene settings and
   attaches the current view up to 512 px. Use attach:"full" for render | reference | difference.
   Optional log appends a JSON object with the output paths under root after all steps succeed.
@@ -49,27 +49,27 @@ Sessions
   Save first: temporary checkpoints expire. Close only your own sessions.
 
 The loop
-  open   session.open {path} | session.reset {width, height, fps}; references from before
-         session.open are stale (RNA_REMOVED)
-  read   scene.inspect (cameras with optics and matrix_world when parented, lights, world,
-         view_settings; type_filter, name_prefix, limit, include_bounds narrow it);
-         scene.object_inspect {name} for one object
-  frame  camera.project {objects, occlusion: true}: pixel bboxes, coverage, cropping, what
-         occludes and the camera's optics, no render (mirrors are not traced); camera.fit computes a framing.
-         Matching a target's camera: camera.fit {points} places it from picked 2D-3D pairs, then
-         camera.fit {reference: target, render} sharpens one already close; its rms_px says whether
-         the solve converged, not whether the view matches.
-         A point: world_to_camera_view(scene, cam, co) from 'bpy_extras.object_utils', as bpy.
-         Aim: cam.rotation_euler = Vector(point).sub(cam.location).to_track_quat('-Z', 'Y').to_euler()
-  edit   script.run; snapshot.save before a risky edit, snapshot.diff, snapshot.restore {name}
-         or {steps: -1}
-  save   session.save {path}
-  look   render.contact_sheet {path}: labelled grid of the shots, cameras or sampled frames
-         (cells.json says which; tile_width / tile_height; gutter = gap px);
-         {images: ['target.png', 'round3.png']} tiles plain files by name. Use this instead of PIL grids.
-  still  render.frame {path, preset: scene, reference?}, never downscaled; stats.mean_luma,
-         stats.clipped_pct and reference's luma_mean are the numeric lighting check
-  clip   render.sequence {out_dir, frame_start, frame_end, encode_mp4: "clip.mp4"} (a path)
+  1. Reuse first: ba extension list --query "<task>", asset libraries, Blender Cloth
+     (bake.physics {kind:"CLOTH"}) and ba fluid presets. Never hand-build complex anatomy,
+     footwear, tailored garments or fluids with JS vertex math.
+  2. Open once: session.open {path} or session.reset {width,height,fps}. Old references go stale.
+     Read once: scene.inspect (type_filter, name_prefix, limit, include_bounds) or
+     scene.object_inspect {name}. Before Cycles, aim for a <1 s check on key objects:
+     camera.project {objects,exact:true,occlusion:true} for coverage, cropping and occluders;
+     scene.overlaps {objects,exact:true} for intersections; render.frame with preset:"wireframe"
+     or "workbench". Fix defects first. camera.fit computes framing. For a reference, use
+     camera.fit {points} then camera.fit {reference:target,render}; check the image, not just rms_px.
+     Aim: cam.rotation_euler = Vector(point).sub(cam.location).to_track_quat('-Z', 'Y').to_euler()
+  3. Keep Psychoscript ES modules as source. Use snapshot.save before risky edits, snapshot.diff
+     and snapshot.restore {name} or {steps:-1}. Keep hero assets separate from per-shot .blends
+     (session.save {path}) so retakes only need changed shots or frame ranges.
+  4. Review Hero, Macro Close-Up, Side Silhouette and Ground Contact in one render.contact_sheet
+     {path,cols:2,preset:"workbench"}. With four cameras and no camera-bound markers, it tiles
+     all four at the current frame (label_position:"above" by default). Fix defects before rendering.
+     For disk grids use {path,images:["target.png","round3.png"]} instead of PIL; inspect cells.json.
+  5. Submit render.sequence {out_dir,frame_start,frame_end,background:true}, then job.wait {job_id}.
+     After success use ba edit conform for PNG shots, holds and WAV trim/fade/pad. Save changes,
+     then session.shutdown to free GPU memory.
 
 Trusting edits
   A silent no-op fails at write time: RNA_LINKED (linked socket or data), RNA_DRIVEN, RNA_RANGE
@@ -153,7 +153,9 @@ bpy to JS (same spelling otherwise: coll['name'], coll[0], ob['prop'], bpy.ops.x
   ctrl['k'] = v     tags the owner for drivers
   foreach_get/_set  typed or plain arrays: vertices, UVs, shape keys, Image.pixels, keyframe_points
   bulk.*            typed arrays: mesh_upload, vertex_groups, vertex_group_weights;
-                    ba describe bulk.<name>
+                    mesh_upload takes Float32Array positions, Int32Array face_vertices and face_sizes.
+                    Optional: Int32Array material_indices per face, Float32Array uvs per corner,
+                    Float32Array linear RGBA colors (color_domain:"CORNER" or "POINT"). ba describe bulk.<name>
   bl_ops.warnings() the warnings a bl_ops JavaScript operator just reported (a mesh with no
                     UV map, a skipped file), read after the call, which bpy.ops has no report
                     list to reach. They also reach the run's result.warnings, as a
@@ -177,7 +179,8 @@ Errors, jobs, config
   waiting for a GPU is not counted.
   config.set takes each key as a param ({log_level: 'debug'}): this session only; persist: true
   writes the config file, which every running daemon reads.
-  Use session.shutdown when done.
+  ba gpu status shows shared render and fluid admission. Use ba gpu run -- PROGRAM ARGS...
+  for external GPU work only; never wrap a Baku render or solve. Use session.shutdown when done.
 
 extensions
   Search installed extensions first; use matching operations instead of loose scripts.
@@ -244,7 +247,7 @@ CLI
 await ba.session.open({path: '/path/to/shot.blend'});
 D.objects.get('Hero').location = [1, 0, 0];
 await ba.session.save({path: '/path/to/shot.blend'});
-return await ba.render.frame({path: '/path/to/r1.png', preset: 'scene'});
+return await ba.render.frame({path: '/path/to/r1.png', preset: 'workbench'});
 
 END
 const run = await tools.shell({
