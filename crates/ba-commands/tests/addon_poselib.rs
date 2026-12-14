@@ -1553,7 +1553,7 @@ fn read_rss_kib() -> Option<u64> {
         if !out.status.success() {
             return None;
         }
-        return String::from_utf8_lossy(&out.stdout).trim().parse().ok();
+        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {

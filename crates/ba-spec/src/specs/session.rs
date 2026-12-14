@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 "properties": {
                     "pong": {"type": "boolean", "description": "Always true when the daemon answers."},
                     "session_id": {"type": "string"},
-                    "blender_version": {"type": "string", "description": "For example '5.3.0'."},
+                    "blender_version": {"type": "string", "description": "For example '5.4.0'."},
                     "uptime_s": {"type": "number", "description": "Since daemon start."},
                     "idle_seconds": {"type": "number", "minimum": 0, "description": "Since this session last finished a command or job; 0 while one is running, so a session in the middle of a long render is never reported as idle. Liveness and monitoring calls (session.ping, config.get, job.*) do not count, so polling does not reset it; the idle shutdown measures the same clock."},
                     "gpu": gpu_info,

@@ -3,14 +3,14 @@
 //! Covers:
 //! 1. Baku scenes (`tools/gltf/*.js` + FBX-specific scenes):
 //!    - round-trip through `ufbx` (read), comparing against the stock Python exporter run as a
-//!      separate pinned Blender 5.3 process over the saved scene (`BA_STOCK_BLENDER`); this lib
+//!      separate pinned Blender 5.4 process over the saved scene (`BA_STOCK_BLENDER`); this lib
 //!      has no interpreter to run the add-on in-process;
 //!    - round-trip through Blender's native C++ FBX importer (`WM_OT_fbx_import`), comparing
 //!      native vs stock exports on the same live scenes;
 //!    - nested `asset.export` inside `script.run` preserving RNA handles, selection, frame/subframe;
 //!    - warm median timing comparison against Python (`BA_FBX_REPS=11`).
-//! 2. Adopted Blender 5.3 `tests/files/io_tests/fbx/*.fbx` corpus (when `BA_FBX_CORPUS_DIR` is set):
-//!    - asserts Blender 5.3's exact 98-fixture inventory and that `malformed_face_indices.fbx` is
+//! 2. Adopted Blender 5.4 `tests/files/io_tests/fbx/*.fbx` corpus (when `BA_FBX_CORPUS_DIR` is set):
+//!    - asserts Blender 5.4's exact 137-fixture inventory and that `malformed_face_indices.fbx` is
 //!      cleanly rejected (it is never silently skipped);
 //!    - imports each fixture via `WM_OT_fbx_import`, exports with the native writer, saves the
 //!      scene and has a separate pinned stock Blender export it, re-imports both, and compares
@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-/// The pinned stock Blender 5.3 exporter oracle: `BA_STOCK_BLENDER`, default
+/// The pinned stock Blender 5.4 exporter oracle: `BA_STOCK_BLENDER`, default
 /// `~/opt/blender/blender`. A separate process, because this lib carries no Python interpreter
 /// for the add-on; the version is checked so a different Blender cannot silently change defaults.
 fn stock_blender() -> PathBuf {
@@ -41,7 +41,7 @@ fn stock_blender() -> PathBuf {
         });
     assert!(
         stock.is_file(),
-        "stock Blender 5.3 not found at {} (set BA_STOCK_BLENDER)",
+        "stock Blender 5.4 not found at {} (set BA_STOCK_BLENDER)",
         stock.display()
     );
     let version = Command::new(&stock)
@@ -53,14 +53,14 @@ fn stock_blender() -> PathBuf {
         .expect("run stock Blender --version");
     let text = String::from_utf8_lossy(&version.stdout);
     assert!(
-        version.status.success() && text.contains("Blender 5.3"),
-        "stock Blender at {} is not the pinned 5.3 oracle: {text}",
+        version.status.success() && text.contains("Blender 5.4"),
+        "stock Blender at {} is not the pinned 5.4 oracle: {text}",
         stock.display()
     );
     stock
 }
 
-/// Run stock Blender 5.3 in its own clean process: the candidate library removed from every
+/// Run stock Blender 5.4 in its own clean process: the candidate library removed from every
 /// loader path and no inherited Blender resource overrides.
 fn stock_python(stock: &Path, blend: Option<&Path>, py: &str) -> String {
     let mut command = Command::new(stock);
@@ -620,7 +620,7 @@ fn compare_ufbx_scenes(
     }
 }
 
-/// Canonical Blender scene dump mirroring Blender 5.3's `tests/python/modules/io_report.py`
+/// Canonical Blender scene dump mirroring Blender 5.4's `tests/python/modules/io_report.py`
 /// (`fmtf`: 3 decimals, `abs < 0.0005 -> "0.000"`; `fmtrot`: `-3.142 -> 3.142`).
 const BLENDER_DUMP_JS: &str = r#"
 const fmtf = (f) => {
@@ -745,7 +745,7 @@ fn fbx_scenes_roundtrip_and_parity() {
         std::fs::create_dir_all(&dir).unwrap();
         // Blender's Python FBX exporter is the oracle the native one is compared against. It cannot
         // run in this process (the lib has no Python interpreter), so it runs as a separate pinned
-        // stock Blender 5.3 process over the scene saved from this session: an independent oracle.
+        // stock Blender 5.4 process over the scene saved from this session: an independent oracle.
         let stock = stock_blender();
         let oracle = true;
 
@@ -1090,7 +1090,7 @@ fn fbx_scenes_roundtrip_and_parity() {
     });
 }
 
-/// Adopted Blender 5.3 `tests/files/io_tests/fbx/*.fbx` corpus differential test.
+/// Adopted Blender 5.4 `tests/files/io_tests/fbx/*.fbx` corpus differential test.
 /// Runs when `BA_FBX_CORPUS_DIR` is set (or `~/src/blender/tests/files/io_tests/fbx` exists
 /// and `BA_FBX_RUN_CORPUS=1`).
 /// The message of a caught panic, for a stock-oracle failure reported per fixture.
@@ -1147,12 +1147,12 @@ fn blender_fbx_corpus_adoption() {
             .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("fbx"))
             .collect();
         files.sort();
-        // The adopted Blender 5.3 corpus has exactly this many .fbx fixtures. A removed fixture
+        // The adopted Blender 5.4 corpus has exactly this many .fbx fixtures. A removed fixture
         // must fail the lane instead of silently shrinking what it compares.
         assert_eq!(
             files.len(),
-            98,
-            "expected Blender 5.3's 98 FBX fixtures in {}, found {}",
+            137,
+            "expected Blender 5.4's 137 FBX fixtures in {}, found {}",
             corpus_dir.display(),
             files.len()
         );

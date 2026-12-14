@@ -11,7 +11,7 @@ The candidate is the Python-free Baku library. `asset.export` writes FBX from
 the live scene with the native exporter; there is no Python interpreter and no
 Python exporter operator in that library.
 
-The oracle is a separate, pinned stock Blender 5.3.0 process, selected with
+The oracle is a separate, pinned stock Blender 5.4.0 alpha process, selected with
 `BA_STOCK_BLENDER` (default `~/opt/blender/blender`). That process runs
 Blender's own Python `EXPORT_SCENE_OT_fbx` and its C++ `WM_OT_fbx_import` on
 the same scene, which the two sides exchange by saving and reopening temporary
@@ -19,8 +19,8 @@ the same scene, which the two sides exchange by saving and reopening temporary
 loads the Baku library, so neither side can stand in for the other.
 
 ```sh
-export BA_STOCK_BLENDER=/path/to/blender-5.3.0/blender
-"$BA_STOCK_BLENDER" --version   # 5.3.0 (commit 02f0899d78e3)
+export BA_STOCK_BLENDER=/path/to/blender-5.4.0/blender
+"$BA_STOCK_BLENDER" --version   # 5.4.0 (commit 19b49268ac05)
 ```
 
 Without `BA_STOCK_BLENDER` the differential side is skipped (and reported as
@@ -47,13 +47,13 @@ Each exported pair is verified two ways:
 Warm median timings (alternating order, discarding the first pair):
 
 ```sh
-BA_STOCK_BLENDER=/path/to/blender-5.3.0/blender BA_FBX_REPS=11 \
+BA_STOCK_BLENDER=/path/to/blender-5.4.0/blender BA_FBX_REPS=11 \
   cargo test -p ba-commands --features script --test fbx fbx_scenes_roundtrip_and_parity -- --nocapture
 ```
 
-## Adopted Blender 5.3 FBX corpus
+## Adopted Blender 5.4 FBX corpus
 
-When pointed at Blender 5.3's `tests/files/io_tests/fbx` directory, the
+When pointed at Blender 5.4's `tests/files/io_tests/fbx` directory, the
 `blender_fbx_corpus_adoption` test runs every fixture (honoring `<stem>.json`
 import parameters): the candidate imports it with `WM_OT_fbx_import` and
 exports with `asset.export`, the stock process imports and exports the same
@@ -61,7 +61,7 @@ fixture with its own operators, then both results are re-imported and compared
 with canonical scene dumps using Blender's `io_report.py` formatting rules.
 
 ```sh
-BA_STOCK_BLENDER=/path/to/blender-5.3.0/blender BA_FBX_RUN_CORPUS=1 \
+BA_STOCK_BLENDER=/path/to/blender-5.4.0/blender BA_FBX_RUN_CORPUS=1 \
   cargo test -p ba-commands --features script --test fbx blender_fbx_corpus_adoption -- --nocapture
 ```
 

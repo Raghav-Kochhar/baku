@@ -13,7 +13,7 @@ scene usable. That is the candidate's own regression lane.
 The differential lane does not compare two exporters inside one library. The
 candidate is the Python-free Baku library: its native exporter writes the
 `.native.` file, and its own importer reads it back. The oracle is a separate,
-pinned stock Blender 5.3.0 process, selected with `BA_STOCK_BLENDER` (default
+pinned stock Blender 5.4.0 alpha process, selected with `BA_STOCK_BLENDER` (default
 `~/opt/blender/blender`), which has Blender's stock Python glTF add-on. Stock
 Blender runs its `export_scene.gltf` / `import_scene.gltf` operators on the same
 scene, exchanged by saving and reopening a temporary `.blend` file. The
@@ -23,20 +23,20 @@ comparison is skipped (and reported as skipped), and only the candidate
 regression lane runs.
 
 ```sh
-export BA_STOCK_BLENDER=/path/to/blender-5.3.0/blender
-"$BA_STOCK_BLENDER" --version   # 5.3.0 (commit 02f0899d78e3)
+export BA_STOCK_BLENDER=/path/to/blender-5.4.0/blender
+"$BA_STOCK_BLENDER" --version   # 5.4.0 (commit 19b49268ac05)
 ```
 
 ## Differential run
 
-From the repository root, with stock Blender 5.3.0 and its matching source
+From the repository root, with stock Blender 5.4.0 alpha and its matching source
 checkout available:
 
 ```sh
 export BA_GLTF_TEST_DIR="$(mktemp -d)"
 npm install --prefix "$BA_GLTF_TEST_DIR" --ignore-scripts --no-audit --no-fund \
   gltf-validator@2.0.0-dev.3.10 meshoptimizer@1.3.0 draco3d@1.5.9 fast-png@6.4.0
-BA_STOCK_BLENDER=/path/to/blender-5.3.0/blender BA_GLTF_REPS=11 \
+BA_STOCK_BLENDER=/path/to/blender-5.4.0/blender BA_GLTF_REPS=11 \
   cargo test -p ba-commands --features script --test gltf -- --nocapture
 NODE_PATH="$BA_GLTF_TEST_DIR/node_modules" node tools/gltf/validate.cjs "$BA_GLTF_TEST_DIR"
 ```

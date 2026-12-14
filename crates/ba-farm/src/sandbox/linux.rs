@@ -466,8 +466,8 @@ fn check_lib(lib: &Path) -> Result<PathBuf> {
         Ok(meta) if meta.is_file() => {}
         _ => bail!("runtime root has no libbaku.so"),
     }
-    if !lib.join("5.3").is_dir() {
-        bail!("runtime root has no 5.3 resources");
+    if !lib.join("5.4").is_dir() {
+        bail!("runtime root has no 5.4 resources");
     }
     Ok(lib.to_path_buf())
 }
@@ -859,7 +859,7 @@ mod tests {
         let lib = dir.path().join("lib");
         std::fs::create_dir(&lib).expect("lib");
         std::fs::write(lib.join("libbaku.so"), b"lib").expect("libbaku");
-        std::fs::create_dir(lib.join("5.3")).expect("resources");
+        std::fs::create_dir(lib.join("5.4")).expect("resources");
         Fixture {
             dir,
             scene,

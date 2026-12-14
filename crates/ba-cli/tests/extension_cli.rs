@@ -92,7 +92,7 @@ fn sample_pkg(id: &str, op: &str, tag: &str) -> BTreeMap<String, Vec<u8>> {
                 "example": {"name": "demo"}
             }
         },
-        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.3"},
+        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.4"},
         "operations": {
             op: {
                 "entry": "esm/index.js#run",

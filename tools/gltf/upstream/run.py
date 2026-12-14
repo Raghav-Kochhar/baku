@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-BLENDER_REV = '02f0899d78e374b63e7181d9061e1f7ab03419cc'
+BLENDER_REV = '19b49268ac05cb5f3acdecb16927c0342a6836f8'
 ADDON_REV = '726240f2320052a006d0f2b8736889855b920f8a'
 
 
@@ -55,7 +55,7 @@ def main():
     for failure in mocha['failures']:
         print('FAIL', failure['fullTitle'])
 
-    for kind, expected in [('export', 18), ('roundtrip', 10), ('import', 3)]:
+    for kind, expected in [('export', 23), ('roundtrip', 12), ('import', 9)]:
         # The import report inspects the scene created by Baku, not the stock importer.
         data = blender_tests / 'files' / 'io_tests' / 'gltf' / kind
         script = blender_tests / 'python' / f'io_gltf_{kind}_test.py'

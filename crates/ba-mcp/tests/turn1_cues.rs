@@ -16,7 +16,7 @@ fn the_instructions_carry_the_primer_recipes() {
         "background:true is refused",
         "{code,fix_hint,retryable,details}",
         "Check details.rolled_back",
-        "Blender 5.3 itself",
+        "Blender 5.4 itself",
         "Actions, slots, keys",
         "render_contact_sheet",
         r#"Before Cycles, check geometry/motion with preset:"workbench" or render_contact_sheet"#,

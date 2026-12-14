@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 pub fn help(globals: &Globals) -> i32 {
     let mut text = String::new();
     text.push_str(&format!(
-        "Baku CLI (ba {}) - agent-first control of an in-process Blender 5.3 daemon.\n\n",
+        "Baku CLI (ba {}) - agent-first control of an in-process Blender 5.4 daemon.\n\n",
         env!("BA_BUILD_VERSION")
     ));
     text.push_str("Agents: on turn 1, load the baku skill if installed or run ba guide.\n\n");

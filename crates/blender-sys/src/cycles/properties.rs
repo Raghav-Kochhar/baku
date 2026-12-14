@@ -1,7 +1,7 @@
 //! Native Rust registration of all 13 Cycles RNA structs, 170+ properties,
 //! 13 pointer attachments, dynamic enum callbacks, update callbacks, and device preferences.
 //!
-//! Matches stock Blender 5.3.0 `intern/cycles/blender/addon/properties.py` 1:1.
+//! Matches stock Blender 5.4.0 `intern/cycles/blender/addon/properties.py` 1:1.
 
 #![allow(
     clippy::excessive_precision,
@@ -1391,7 +1391,7 @@ unsafe fn reg_CyclesRenderSettings(srna: *mut c_void) {
         let prop = ffi::ba_rna_def_int(
             srna,
             c"volume_bounces".as_ptr(),
-            0,
+            4,
             0,
             1024,
             0,

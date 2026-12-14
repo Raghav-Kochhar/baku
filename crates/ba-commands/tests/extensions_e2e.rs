@@ -143,7 +143,7 @@ fn sample_scene_extension(asset_b3: &str, asset_bytes: u64) -> BTreeMap<String, 
                 "example": {}
             }
         },
-        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.3"},
+        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.4"},
         "quickstart": {
             "marker.place": {"intents": ["place marker", "create locator"]},
             "scene.count": {"intents": ["count objects"]}
@@ -448,7 +448,7 @@ fn regression_1_and_4_cached_facade_survives_generation_bump_and_blocks_cross_ex
                 "tags": ["beta"],
                 "capabilities": ["beta.run"],
                 "cards": {"beta.run": {"cap": "beta.run", "usage": "Run beta.", "example": {}}},
-                "runtime": {"abi": "baku.ps-esm/1", "blender": "5.3"},
+                "runtime": {"abi": "baku.ps-esm/1", "blender": "5.4"},
                 "operations": {
                     "beta.run": {"entry": "esm/beta.js#run", "schema": "schemas/beta.json", "effects": ["read"]}
                 }

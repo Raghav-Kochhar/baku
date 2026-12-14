@@ -62,14 +62,14 @@ pub(super) fn cohort(device: Device, mixed: bool) -> Result<Cohort> {
     let lib = blender_sys::loaded_lib_path();
     let base = lib.parent().context("library directory")?;
     #[cfg(windows)]
-    let base = if base.join("5.3").is_dir() {
+    let base = if base.join("5.4").is_dir() {
         base.to_path_buf()
     } else {
         base.parent().context("install root")?.join("lib")
     };
     fingerprint(
         &mut h,
-        &base.join("5.3/datafiles/colormanagement/config.ocio"),
+        &base.join("5.4/datafiles/colormanagement/config.ocio"),
     )?;
     let cross = mixed && matches!(device, Device::Metal | Device::Optix | Device::Cpu);
     if cross {

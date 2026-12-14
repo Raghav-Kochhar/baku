@@ -89,7 +89,7 @@ fn make_ext(i: usize) -> BTreeMap<String, Vec<u8>> {
                 "example": {"label": "demo"}
             }
         },
-        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.3"},
+        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.4"},
         "quickstart": {
             "pack.run": {"intents": [format!("run pack {i:03}"), "scene automation"]}
         },

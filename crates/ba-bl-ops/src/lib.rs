@@ -20,7 +20,7 @@
 
 mod specs_b3;
 
-pub const BLENDER_VERSION: &str = "5.3.0";
+pub const BLENDER_VERSION: &str = "5.4.0";
 
 mod specs_b5;
 mod specs_bvh;

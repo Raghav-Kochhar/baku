@@ -8,7 +8,7 @@
 //!   of a **restricted logon token**,
 //! * a **kill-on-close Job Object** with user-CPU time, memory and active-process limits,
 //!   assigned atomically at process creation,
-//! * a private runtime copy (`runtime\bin` plus the adjacent `..\lib\5.3` Blender root) and a
+//! * a private runtime copy (`runtime\bin` plus the adjacent `..\lib\5.4` Blender root) and a
 //!   private scene copy, with explicit DACLs naming the user and the AppContainer SID,
 //! * a private output and scratch tree with a **low mandatory integrity label**, so only that tree
 //!   is writable by the low-integrity child,
@@ -55,7 +55,7 @@ const SCENE_NAME: &str = "scene.blend";
 const RUNTIME_DIR: &str = "runtime";
 const BIN_DIR: &str = "bin";
 const LIB_DIR: &str = "lib";
-const BLENDER_VERSION: &str = "5.3";
+const BLENDER_VERSION: &str = "5.4";
 const BAKU_DLL: &str = "baku.dll";
 const JOBS_DIR: &str = "jobs";
 const HOME_DIR: &str = "home";
@@ -1062,7 +1062,7 @@ impl Job {
     /// Starts one contained `--render-child` under a fresh per-job AppContainer.
     ///
     /// `exe` is the daemon to copy and run, `lib` its runtime `bin` directory (holding `baku.dll`,
-    /// with the adjacent `..\lib\5.3` Blender root), `scene` one verified scene copy and `output` a
+    /// with the adjacent `..\lib\5.4` Blender root), `scene` one verified scene copy and `output` a
     /// fresh, empty directory that receives `frame.png` after a successful exit.
     pub fn spawn(
         exe: &Path,
@@ -1657,7 +1657,7 @@ mod tests {
         std::fs::create_dir_all(blender.join("datafiles")).expect("blender layout");
         std::fs::write(bin.join(BAKU_DLL), b"fake baku").expect("baku.dll");
         std::fs::write(bin.join("extra.dat"), b"extra").expect("extra runtime file");
-        std::fs::write(blender.join("datafiles").join("fake.bin"), b"blender 5.3")
+        std::fs::write(blender.join("datafiles").join("fake.bin"), b"blender 5.4")
             .expect("blender data");
         let scene = dir.path().join("scene.blend");
         std::fs::write(&scene, b"BLENDER-sentinel-scene").expect("scene");

@@ -10,7 +10,7 @@ RELEASE_VERSION (BAKU_VERSION), and packs them with the lib as one prefix:
   bin/usd_ms.dll                  the Python/GL/Vulkan-free OpenUSD the library loads
   bin/bf_intern_ktx_bridge.dll    the native KTX bridge the glTF path loads at runtime
   bin/usd/, bin/materialx/        the USD and MaterialX resource trees those DLLs load
-  lib/5.3/                        Blender's data dir (datafiles, Cycles kernels; no Python)
+  lib/5.4/                        Blender's data dir (datafiles, Cycles kernels; no Python)
   lib/license/                    third-party attribution, including the vendored ufbx license
   skills/baku/                    the agent skill (.opencode/skills/baku), which the README's
                                   setup has agents copy
@@ -24,7 +24,7 @@ kernels are missing, and when the package carries CPython at all: baku.dll, usd_
 bf_intern_ktx_bridge.dll must be non-empty PE images (beside each other, the flat Windows runtime
 layout) exporting ba_init/ba_abi_manifest, UsdStage and decodeFromFile/encodeToFile; no .dll or
 .exe anywhere in the package may import python3*.dll or export a CPython/boost::python symbol; and
-no .py, .pyc, .pyo, 5.3\python or __pycache__ may exist (only the SPDX Python-2.0.txt license text
+no .py, .pyc, .pyo, 5.4\python or __pycache__ may exist (only the SPDX Python-2.0.txt license text
 is exempt). Nothing inspected never passes: fewer than the five required PE files is a failure.
 It runs the staged ba and ba-daemon (whose imports load baku.dll) with PATH reduced to the system
 directories, so only the package's own copies resolve, and checks the version they report.
@@ -240,7 +240,7 @@ function Get-BinaryFindings([string] $Package, [System.Collections.Generic.List[
 # No Python payload anywhere: no interpreter tree, no Python source or caches. The single exemption
 # is Blender's own SPDX license text.
 function Get-PayloadFindings([string] $Package, [System.Collections.Generic.List[string]] $Findings) {
-    foreach ($tree in @('lib\5.3\python', '5.3\python')) {
+    foreach ($tree in @('lib\5.4\python', '5.4\python')) {
         if (Test-Path -LiteralPath ([IO.Path]::Combine($Package, $tree))) {
             $Findings.Add("$($tree.Replace('\', '/')) in the package: the lib ships a Python interpreter")
         }
@@ -275,7 +275,7 @@ function Test-Package([string] $Package, [string] $Version) {
             $bad.Add("no $relative")
         }
     }
-    foreach ($relative in @('bin/usd', 'bin/materialx', 'lib/5.3')) {
+    foreach ($relative in @('bin/usd', 'bin/materialx', 'lib/5.4')) {
         if (-not (Test-Path -LiteralPath ([IO.Path]::Combine($Package, $relative)) -PathType Container)) {
             $bad.Add("no $relative")
         }
@@ -287,12 +287,12 @@ function Test-Package([string] $Package, [string] $Version) {
         $bad.Add('no bin/bf_intern_ktx_bridge.dll beside bin/baku.dll (flat Windows runtime layout)')
     }
 
-    $kernels = [IO.Path]::Combine($Package, 'lib', '5.3', 'scripts', 'addons_core', 'cycles', 'lib')
+    $kernels = [IO.Path]::Combine($Package, 'lib', '5.4', 'scripts', 'addons_core', 'cycles', 'lib')
     $kernelCount = 0
     foreach ($pattern in @('kernel_sm_*.cubin.zst', 'kernel_compute_*.ptx.zst', 'kernel_optix*.ptx.zst')) {
         $found = @(Get-ChildItem -LiteralPath $kernels -Filter $pattern -File -ErrorAction SilentlyContinue)
         if ($found.Count -eq 0) {
-            $bad.Add("no Cycles kernels $pattern in lib/5.3/scripts/addons_core/cycles/lib")
+            $bad.Add("no Cycles kernels $pattern in lib/5.4/scripts/addons_core/cycles/lib")
         }
         $kernelCount += $found.Count
     }
@@ -340,8 +340,8 @@ function Test-Package([string] $Package, [string] $Version) {
     }
 
     Write-Output ("Checked {0} PE files in bin/: x64, imports resolve to bin/ or Windows (optional nvcuda.dll and ze_loader.dll from GPU drivers), none absolute." -f $checked)
-    Write-Output ("Cycles kernels: {0} files in lib/5.3/scripts/addons_core/cycles/lib." -f $kernelCount)
-    Write-Output ("No CPython: {0} PE files inspected in the package; baku.dll, usd_ms.dll and bf_intern_ktx_bridge.dll are PE images beside each other with their ABI exports; no python3*.dll import, no CPython/boost::python export, no .py/.pyc/.pyo/5.3\python/__pycache__." -f $peChecked)
+    Write-Output ("Cycles kernels: {0} files in lib/5.4/scripts/addons_core/cycles/lib." -f $kernelCount)
+    Write-Output ("No CPython: {0} PE files inspected in the package; baku.dll, usd_ms.dll and bf_intern_ktx_bridge.dll are PE images beside each other with their ABI exports; no python3*.dll import, no CPython/boost::python export, no .py/.pyc/.pyo/5.4\python/__pycache__." -f $peChecked)
     Write-Output "Vendored licenses: lib/license/ufbx-write-LICENSE.txt."
 
     # The packed binaries, with only the system directories on PATH: the loader must find baku.dll
@@ -407,13 +407,13 @@ function Invoke-VerifyGates([string] $Control) {
     # Tree-scan control: a Python payload must be flagged, and the SPDX license text exempt.
     $tree = [IO.Path]::Combine([IO.Path]::GetTempPath(), "baku-tree-$([guid]::NewGuid().ToString('N'))")
     try {
-        foreach ($dir in @('lib\5.3\python', 'lib\5.3\__pycache__', 'lib\license\spdx')) {
+        foreach ($dir in @('lib\5.4\python', 'lib\5.4\__pycache__', 'lib\license\spdx')) {
             New-Item -ItemType Directory -Force -Path ([IO.Path]::Combine($tree, $dir)) | Out-Null
         }
         $fixture = @{
             'lib\mod.py' = ''
-            'lib\5.3\__pycache__\mod.cpython-313.pyc' = ''
-            'lib\5.3\python\python3.dll' = ''
+            'lib\5.4\__pycache__\mod.cpython-313.pyc' = ''
+            'lib\5.4\python\python3.dll' = ''
             'lib\license\spdx\Python-2.0.txt' = ''
         }
         foreach ($relative in $fixture.Keys) {
@@ -584,7 +584,7 @@ try {
         if (-not (Test-PeImage ([IO.Path]::Combine($LibDir, 'usd_ms.dll')))) {
             Stop-Build "the usd_ms.dll in $LibDir is empty or not a PE image"
         }
-        foreach ($dir in @('5.3', 'usd', 'materialx')) {
+        foreach ($dir in @('5.4', 'usd', 'materialx')) {
             if (-not (Test-Path -LiteralPath ([IO.Path]::Combine($LibDir, $dir)) -PathType Container)) {
                 Stop-Build "no $dir/ in $LibDir (set BAKU_LIB_DIR)"
             }
@@ -650,7 +650,7 @@ try {
             $tree = [IO.Path]::Combine($LibDir, $dir)
             Copy-Item -LiteralPath $tree -Destination ([IO.Path]::Combine($package, 'bin')) -Recurse -Force
         }
-        $data = [IO.Path]::Combine($LibDir, '5.3')
+        $data = [IO.Path]::Combine($LibDir, '5.4')
         Copy-Item -LiteralPath $data -Destination ([IO.Path]::Combine($package, 'lib')) -Recurse -Force
         Copy-Item -LiteralPath ([IO.Path]::Combine($root, 'LICENSE')) -Destination $package -Force
         Copy-Item -LiteralPath $skill -Destination ([IO.Path]::Combine($package, 'skills')) -Recurse -Force
@@ -659,7 +659,7 @@ try {
         New-Item -ItemType Directory -Force -Path $licenseDir | Out-Null
         Copy-Item -LiteralPath $ufbxLicense -Destination ([IO.Path]::Combine($licenseDir, 'ufbx-write-LICENSE.txt')) -Force
 
-        Get-ChildItem -LiteralPath "$package\lib\5.3" -Filter '__pycache__' -Recurse -Directory |
+        Get-ChildItem -LiteralPath "$package\lib\5.4" -Filter '__pycache__' -Recurse -Directory |
             Remove-Item -Recurse -Force
         Test-Package $package $Version
         if ($StageOnly) {

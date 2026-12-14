@@ -31,14 +31,14 @@ def measure(source, empty):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--roundtrips', action='store_true',
-                        help='Also benchmark the ten Blender roundtrip inputs.')
+                        help='Also benchmark the twelve Blender roundtrip inputs.')
     args = parser.parse_args()
     directory = Path(os.environ['BLENDER_SRC']) / 'tests/files/io_tests'
     sources = sorted((directory / 'gltf/import').glob('*.gltf'))
-    assert len(sources) == 3
+    assert len(sources) == 9
     if args.roundtrips:
         sources += sorted((directory / 'gltf/roundtrip').rglob('*.gltf'))
-        assert len(sources) == 13
+        assert len(sources) == 21
     slower = []
     for source in sources:
         native, stock = measure(source, directory / 'empty.blend')

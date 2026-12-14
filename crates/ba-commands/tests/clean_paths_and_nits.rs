@@ -85,7 +85,7 @@ fn write_tiny_wav(path: &Path) {
     std::fs::write(path, buf).expect("write tiny WAV");
 }
 
-/// Locate a real font file bundled with Blender's 5.3 resources (or system fonts) so
+/// Locate a real font file bundled with Blender's 5.4 resources (or system fonts) so
 /// `D.fonts.load()` produces a non-builtin `VFont` whose `filepath` `clean_paths()` visits.
 fn find_font_file() -> PathBuf {
     let mut dirs = Vec::new();
@@ -94,8 +94,8 @@ fn find_font_file() -> PathBuf {
     }
     let lib = blender_sys::loaded_lib_path();
     if let Some(parent) = lib.parent() {
-        dirs.push(parent.join("5.3/datafiles/fonts"));
-        dirs.push(parent.join("../lib/5.3/datafiles/fonts"));
+        dirs.push(parent.join("5.4/datafiles/fonts"));
+        dirs.push(parent.join("../lib/5.4/datafiles/fonts"));
     }
     dirs.push(PathBuf::from("/usr/share/fonts"));
 
@@ -124,7 +124,7 @@ fn find_first_font_in(dir: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Locate Blender's real `5.3` resources directory (beside `libbaku` or via env) if present.
+/// Locate Blender's real `5.4` resources directory (beside `libbaku` or via env) if present.
 #[cfg(unix)]
 fn find_blender_53_dir() -> Option<PathBuf> {
     if let Ok(res) = std::env::var("BLENDER_SYSTEM_RESOURCES") {
@@ -135,7 +135,7 @@ fn find_blender_53_dir() -> Option<PathBuf> {
     }
     let lib = blender_sys::loaded_lib_path();
     let parent = lib.parent()?;
-    [parent.join("5.3"), parent.join("../lib/5.3")]
+    [parent.join("5.4"), parent.join("../lib/5.4")]
         .into_iter()
         .find(|cand| cand.is_dir())
 }
@@ -381,7 +381,7 @@ fn sf1_clean_paths_round_trips_preserve_every_id_digest() {
                 let home = PathBuf::from(std::env::var_os("HOME")?);
                 [
                     home.join("src/build_linux/bin/blender"),
-                    home.join("work/no-python/stock-blender/blender-5.3.0-linux-x64/blender"),
+                    home.join("work/no-python/stock-blender/blender-5.4.0-linux-x64/blender"),
                 ]
                 .into_iter()
                 .find(|p| p.is_file())
@@ -600,7 +600,7 @@ fn nit1_posix_program_path_with_backslash_resolves_system_resources() {
 
     if let (Ok(prog), Ok(expected)) = (std::env::var(CHILD_ENV), std::env::var(EXPECTED_ENV)) {
         // Fresh subprocess before `ba_init`: `BLENDER_SYSTEM_RESOURCES` is unset so
-        // `maybe_set_system_resources(program_path)` must resolve `<dir>/5.3` using only `/`.
+        // `maybe_set_system_resources(program_path)` must resolve `<dir>/5.4` using only `/`.
         assert!(
             std::env::var_os("BLENDER_SYSTEM_RESOURCES").is_none(),
             "BLENDER_SYSTEM_RESOURCES must be unset in child"
@@ -617,14 +617,14 @@ fn nit1_posix_program_path_with_backslash_resolves_system_resources() {
 
     let tmp = tempfile::tempdir().expect("tempdir");
     // Both a directory name containing `\` AND a binary name containing `\` (the latter fails
-    // under `find_last_of("/\\")` on POSIX because `\\` in the basename hides the directory's `5.3`).
+    // under `find_last_of("/\\")` on POSIX because `\\` in the basename hides the directory's `5.4`).
     let dir_with_bs = tmp.path().join("dir\\with\\bs");
     std::fs::create_dir_all(&dir_with_bs).expect("mkdir dir with backslash");
-    let res_53 = dir_with_bs.join("5.3");
-    if let Some(real_53) = find_blender_53_dir() {
-        std::os::unix::fs::symlink(&real_53, &res_53).expect("symlink 5.3");
+    let res_54 = dir_with_bs.join("5.4");
+    if let Some(real_54) = find_blender_53_dir() {
+        std::os::unix::fs::symlink(&real_54, &res_54).expect("symlink 5.4");
     } else {
-        std::fs::create_dir_all(&res_53).expect("mkdir 5.3");
+        std::fs::create_dir_all(&res_54).expect("mkdir 5.4");
     }
     let prog = dir_with_bs.join("baku\\bin");
 
@@ -637,7 +637,7 @@ fn nit1_posix_program_path_with_backslash_resolves_system_resources() {
         ])
         .env_remove("BLENDER_SYSTEM_RESOURCES")
         .env(CHILD_ENV, &prog)
-        .env(EXPECTED_ENV, &res_53)
+        .env(EXPECTED_ENV, &res_54)
         .output()
         .expect("spawn NIT 1 child test");
 

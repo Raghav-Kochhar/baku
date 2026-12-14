@@ -1,4 +1,4 @@
-//! Native Rust Cycles registration parity tests against stock Blender 5.3.0:
+//! Native Rust Cycles registration parity tests against stock Blender 5.4.0:
 //! 1. Exhaustive RNA schema parity across all 13 Cycles structs, all 170+ properties,
 //!    all 13 pointer attachments, dynamic enums, camera poll, and update callbacks.
 //! 2. Pixel-identical CPU renders with non-default Cycles settings + .blend round-trip.
@@ -193,12 +193,12 @@ fn json_val_eq(a: &Value, b: &Value) -> bool {
 #[test]
 fn native_cycles_full_parity() {
     shared_engine(|eng| {
-        let stock = stock_blender().expect("stock Blender 5.3.0 must exist for parity tests");
+        let stock = stock_blender().expect("stock Blender 5.4.0 must exist for parity tests");
 
         // Verify Python's cycles add-on is NOT installed in our library dir (100% Rust registration).
         if let Some(lib_dir) = std::env::var_os("BAKU_LIB_DIR") {
             let py_addon =
-                PathBuf::from(&lib_dir).join("5.3/scripts/addons_core/cycles/__init__.py");
+                PathBuf::from(&lib_dir).join("5.4/scripts/addons_core/cycles/__init__.py");
             assert!(
                 !py_addon.exists(),
                 "Python cycles add-on must not be installed: {}",
@@ -226,7 +226,7 @@ fn native_cycles_full_parity() {
         std::fs::create_dir_all(&dir).expect("mkdir");
 
         // -----------------------------------------------------------------------
-        // 1. Exhaustive RNA schema parity against stock Blender 5.3.0
+        // 1. Exhaustive RNA schema parity against stock Blender 5.4.0
         // -----------------------------------------------------------------------
         let stock_out = Command::new(&stock)
             // A stock Blender loads its own libs: cargo test puts our no-Python libusd_ms
@@ -443,7 +443,7 @@ fn native_cycles_full_parity() {
             "expected >=171 own props checked across all 13 structs, got {total_props_checked}"
         );
         eprintln!(
-            "RNA PARITY PASSED: 13 structs, 13 attachments, {total_props_checked} properties matched stock Blender 5.3.0 100%!"
+            "RNA PARITY PASSED: 13 structs, 13 attachments, {total_props_checked} properties matched stock Blender 5.4.0 100%!"
         );
 
         // -----------------------------------------------------------------------
@@ -576,7 +576,7 @@ return true;
         assert_eq!(
             max_channel_diff(&obuf, &sbuf),
             0,
-            "CPU render pixels differed from stock Blender 5.3.0"
+            "CPU render pixels differed from stock Blender 5.4.0"
         );
 
         // Reopen saved blend and verify non-default Cycles settings survived!
@@ -707,11 +707,11 @@ return true;
             );
             assert_eq!(
                 ours_px, stock_px,
-                "Cycles bake {bake_type} float pixels differed from stock Blender 5.3.0"
+                "Cycles bake {bake_type} float pixels differed from stock Blender 5.4.0"
             );
         }
         eprintln!(
-            "BAKE PARITY PASSED: COMBINED, DIFFUSE, EMIT, NORMAL, AO, UV matched stock Blender 5.3.0 float-for-float!"
+            "BAKE PARITY PASSED: COMBINED, DIFFUSE, EMIT, NORMAL, AO, UV matched stock Blender 5.4.0 float-for-float!"
         );
         // -----------------------------------------------------------------------
         // 4. Adopted Blender `tests/python/cycles_osl_compile_test.py`

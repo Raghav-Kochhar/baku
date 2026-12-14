@@ -1,6 +1,6 @@
 //! session.info reports the hash of the patch the loaded library was built from: the library itself
 //! carries it (tools/build-blender.sh builds the patch's sha256 into it), so the tests' lib, built from
-//! this tree's patches/blender-5.3-ba-lib.patch, reports that file's hash.
+//! this tree's patches/blender-5.4-ba-lib.patch, reports that file's hash.
 
 use std::process::Command;
 
@@ -51,7 +51,7 @@ fn sha256(path: &std::path::Path) -> String {
 #[test]
 fn session_info_reports_the_libs_patch() {
     let patch = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../patches/blender-5.3-ba-lib.patch");
+        .join("../../patches/blender-5.4-ba-lib.patch");
     let want = sha256(&patch);
 
     let eng = BlenderEngine::init_default(false).expect("ba_init failed");

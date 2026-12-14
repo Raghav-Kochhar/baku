@@ -95,7 +95,7 @@ fn make_pkg(
                 "example": {"v": 1}
             }
         },
-        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.3"},
+        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.4"},
         "operations": {
             op: {
                 "entry": "esm/op.js#run",

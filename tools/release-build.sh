@@ -5,7 +5,7 @@
 #   bin/ba, bin/ba-daemon    executables; they find the lib in ../lib ($ORIGIN/../lib on Linux,
 #                            @loader_path/../lib on macOS), wherever the prefix is unpacked
 #   lib/                     the lib tree: libbaku, Blender's libraries in lib/lib (OpenUSD
-#                            included) and its data dir (5.3/: datafiles, Cycles kernels; no
+#                            included) and its data dir (5.4/: datafiles, Cycles kernels; no
 #                            Python)
 #   lib/license/             third-party attribution, including the vendored ufbx license
 #   skills/baku/             the agent skill (.opencode/skills/baku), which the README's setup
@@ -20,7 +20,7 @@
 # than five binaries were inspected at all (nothing inspected is a failure, not a pass), when
 # any ELF/Mach-O file carries a Python/boost::python symbol or links a versioned libpython (or
 # Python.framework), when (Linux) libbaku or libusd_ms links X11/GL/OpenGL/Vulkan or has an
-# unresolved dependency, when it carries CPython at all (a 5.3/python tree, a libpython, a .py,
+# unresolved dependency, when it carries CPython at all (a 5.4/python tree, a libpython, a .py,
 # .pyc, .pyo, python3* or __pycache__), when the skill is missing, or when the packed
 # `ba --version`, run from a copy elsewhere, doesn't name the version.
 #
@@ -206,7 +206,7 @@ scan_binary_file() {
 
 scan_python_payload() {
   local dir=$1 file rel
-  [ ! -e "$dir/lib/5.3/python" ] || add_bad "lib/5.3/python in the package: the lib ships a Python interpreter"
+  [ ! -e "$dir/lib/5.4/python" ] || add_bad "lib/5.4/python in the package: the lib ships a Python interpreter"
   while IFS= read -r -d '' file; do
     rel="${file#"$dir"/}"
     case "$rel" in
@@ -490,9 +490,9 @@ if [ "$platform" = linux-x64 ]; then
   echo "Checked $elves ELF files: search paths relative, glibc 2.28 and libstdc++ 3.4.25 at most,"
   echo "  no Python/boost::python symbols or libpython dependencies, required libraries present."
   # Cycles on NVIDIA and AMD GPUs needs the official kernels (build-blender.sh installs them).
-  kernels="$pkg/lib/5.3/scripts/addons_core/cycles/lib"
+  kernels="$pkg/lib/5.4/scripts/addons_core/cycles/lib"
   for pattern in 'kernel_sm_*.cubin.zst' 'kernel_compute_*.ptx.zst' 'kernel_optix*.ptx.zst' 'kernel_gfx*.fatbin.zst'; do
-    compgen -G "$kernels/$pattern" > /dev/null || die "no Cycles kernels $pattern in lib/5.3/scripts/addons_core/cycles/lib"
+    compgen -G "$kernels/$pattern" > /dev/null || die "no Cycles kernels $pattern in lib/5.4/scripts/addons_core/cycles/lib"
   done
   echo "Cycles kernels: $(find "$kernels" -name 'kernel_*' -type f | wc -l) files."
   readelf -d "$pkg/bin/ba-daemon" | grep -E 'RUNPATH|RPATH|NEEDED.*blender' || true
@@ -501,7 +501,7 @@ else
   echo "  no Python/boost::python symbols or Python.framework/libpython, required libraries present."
   otool -l "$pkg/bin/ba-daemon" | grep -A2 LC_RPATH || true
 fi
-echo "No CPython: no 5.3/python, no libpython, no .py/.pyc/.pyo/python3*/__pycache__; vendored licenses included."
+echo "No CPython: no 5.4/python, no libpython, no .py/.pyc/.pyo/python3*/__pycache__; vendored licenses included."
 
 # The packed ba, run from a copy at another path with nothing inherited: no BAKU_LIB_DIR, no
 # LD_LIBRARY_PATH/DYLD_*, no builder's HOME. It must resolve its libraries from the copy alone and

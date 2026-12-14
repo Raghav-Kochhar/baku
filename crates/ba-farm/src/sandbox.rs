@@ -10,7 +10,7 @@
 //!
 //! * `/app/bin/ba-daemon` - read-only runtime executable, invoked as
 //!   `--render-child`,
-//! * `/app/lib` - read-only Blender runtime root (with `5.3` resources and
+//! * `/app/lib` - read-only Blender runtime root (with `5.4` resources and
 //!   `lib/libbaku.so`), reachable through `LD_LIBRARY_PATH` and
 //!   `BAKU_LIB_DIR`,
 //! * `/in/scene.blend` - one read-only scene,

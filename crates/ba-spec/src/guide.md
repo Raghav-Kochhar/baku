@@ -1,7 +1,7 @@
 Baku (ba): reference
 
 Model
-  One warm Blender 5.3 per session. Every command has the
+  One warm Blender 5.4 per session. Every command has the
   same params, results and errors as CLI `ba render.frame --frame 12`, MCP tool render_frame
   (dots become _) and, inside script.run, `await ba.render.frame({frame: 12})`.
   Open a .blend once. Edit the live scene with
@@ -105,7 +105,7 @@ Append from a library .blend
   D.libraries.catalog(asset, 'cast/ada') sets a catalog; D.libraries.catalog(asset) reads it
   (null when unmarked).
 
-Blender 5.3 itself
+Blender 5.4 itself
   prefer named sockets; 5.x names: Subsurface Weight, Specular IOR Level, Emission
   Color, Emission Strength (default 0). A polymorphic node repeats names: set
   mix.data_type = 'RGBA', then mix.inputs.get('A') / .get('B') / outputs.get('Result').
@@ -294,7 +294,7 @@ MCP primer
   MCP: typed JSON, underscored names. Code Mode: await tools.baku.<tool>(args).
   Results: structuredContent, text, images. isError: code then JSON; Code Mode throws the text.
   ba_describe {"command":"render.frame","full":true} for schemas/examples, {"errors":true} for codes.
-  Topics: {"topic":"Actions, slots, keys"}, 'bpy to JS', 'Blender 5.3 itself'. RNA: schema_search, schema_describe.
+  Topics: {"topic":"Actions, slots, keys"}, 'bpy to JS', 'Blender 5.4 itself'. RNA: schema_search, schema_describe.
   script_run: JavaScript (D=bpy.data, C=bpy.context), code or existing path.
   One round = one script_run: edit, await ba.session.save, await ba.render.frame;
   post runs both after commit, no separate render_frame. // = .blend directory:

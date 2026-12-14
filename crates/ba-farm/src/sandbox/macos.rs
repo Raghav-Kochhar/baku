@@ -37,7 +37,7 @@ pub(super) fn command(
         "expected installed renderer"
     );
     ensure!(
-        lib.join("libbaku.dylib").is_file() && lib.join("5.3").is_dir(),
+        lib.join("libbaku.dylib").is_file() && lib.join("5.4").is_dir(),
         "missing Blender runtime"
     );
     let mut cmd = launch(exe, lib, scene, output, device)?;

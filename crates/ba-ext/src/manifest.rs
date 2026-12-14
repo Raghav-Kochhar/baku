@@ -15,7 +15,7 @@ pub const EXTENSION_SCHEMA: &str = "baku.extension/1";
 /// Supported Psychoscript ESM runtime ABI.
 pub const HOST_RUNTIME_ABI: &str = "baku.ps-esm/1";
 /// Supported Blender major.minor version.
-pub const HOST_BLENDER_VERSION: &str = "5.3";
+pub const HOST_BLENDER_VERSION: &str = "5.4";
 
 /// Known declarative side-effect categories.
 /// A trailing `?` marks an optional effect (allowed when granted, skipped when not).
@@ -777,10 +777,10 @@ pub fn parse_integrity_strict(json_str: &str) -> ExtResult<(IntegrityTable, Valu
 
 fn blender_version_compatible(spec: &str) -> bool {
     let trimmed = spec.trim();
-    if trimmed == HOST_BLENDER_VERSION || trimmed == "5.3.0" {
+    if trimmed == HOST_BLENDER_VERSION || trimmed == "5.4.0" {
         return true;
     }
-    if let Ok(host) = SemVer::parse("5.3.0")
+    if let Ok(host) = SemVer::parse("5.4.0")
         && let Ok(matched) = host.matches_range(trimmed)
     {
         return matched;

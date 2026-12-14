@@ -91,7 +91,7 @@ fn a_prefix_copied_anywhere_runs_without_environment() {
         for folder in ["usd", "materialx"] {
             link_tree(&lib.join(folder), &prefix.join("bin").join(folder));
         }
-        link_tree(&lib.join("5.3"), &prefix.join("lib").join("5.3"));
+        link_tree(&lib.join("5.4"), &prefix.join("lib").join("5.4"));
     }
     let prefix = std::fs::canonicalize(&prefix).unwrap();
 

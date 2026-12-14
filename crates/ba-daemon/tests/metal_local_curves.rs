@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 mod common;
 
-const FRAMES: u64 = 6;
+const FRAMES: u64 = 30;
 
 /// Three hair objects in front of a mesh, all with a random-walk subsurface Principled BSDF, and
 /// no Raytrace node anywhere. Each hair object has few, long curves: 40 curves of 2000 points, so
@@ -116,6 +116,7 @@ fn ok(stream: &mut ba_protocol::transport::Stream, cmd: &str, params: Value) -> 
         cmd: cmd.to_string(),
         params: params.clone(),
         token: None,
+        extensions: None,
         protocol: ba_protocol::PROTOCOL_VERSION,
     };
     write_frame(stream, &request).expect("write request");

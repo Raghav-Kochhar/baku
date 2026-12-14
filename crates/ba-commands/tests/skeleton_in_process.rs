@@ -31,7 +31,7 @@ fn in_process_skeleton_smoke_gpu_free() {
         )
         .unwrap();
     assert_eq!(ping["pong"], true);
-    assert!(ping["blender_version"].as_str().unwrap().starts_with("5.3"));
+    assert!(ping["blender_version"].as_str().unwrap().starts_with("5.4"));
 
     let info = handlers
         .dispatch(

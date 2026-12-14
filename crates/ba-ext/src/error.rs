@@ -64,7 +64,7 @@ impl ExtErrorCode {
                 "Re-run ba_describe {topic:\"extensions\",query} to obtain a fresh ext:<32hex> selector for the current lock generation."
             }
             Self::AbiMismatch => {
-                "Install an extension release matching host runtime ABI baku.ps-esm/1 and Blender 5.3."
+                "Install an extension release matching host runtime ABI baku.ps-esm/1 and Blender 5.4."
             }
             Self::HashMismatch => {
                 "Run `ba extension verify` and reinstall the extension from a clean verified package."

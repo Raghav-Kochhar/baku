@@ -18,7 +18,7 @@ pub const FBX_VERSION_7400: u32 = 7400;
 /// Default Blender-compatible creator string recognized by `ufbx` (`UFBX_EXPORTER_BLENDER_BINARY`,
 /// version >= 4.12.0) so Blender's C++ FBX importer and `ufbx` apply Blender Phong PBR mapping,
 /// ortho zoom units, bone size units, and per-vertex blend shape weights.
-pub const BLENDER_COMPAT_CREATOR: &str = "Blender (Baku native FBX) - 5.3.0 - 5.15.0";
+pub const BLENDER_COMPAT_CREATOR: &str = "Blender (Baku native FBX) - 5.4.0 - 5.15.0";
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

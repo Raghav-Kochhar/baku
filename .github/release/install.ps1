@@ -530,8 +530,8 @@ param(
                     Fail "$archive is not a $name $platform build: bin\$file is missing"
                 }
             }
-            if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $package 'lib') '5.3') -PathType Container)) {
-                Fail "$archive is not a $name $platform build: lib\5.3 is missing"
+            if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $package 'lib') '5.4') -PathType Container)) {
+                Fail "$archive is not a $name $platform build: lib\5.4 is missing"
             }
             if (-not (Test-Path -LiteralPath (Join-Path (Join-Path (Join-Path $package 'skills') 'baku') 'SKILL.md'))) {
                 Fail "$archive is not a $name $platform build: skills\baku\SKILL.md is missing"

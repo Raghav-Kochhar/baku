@@ -369,7 +369,7 @@ fn gather<'a>(
     fbx.set_custom_frame_rate(fps);
 
     let doc_url = out_path.to_string_lossy();
-    let _ = fbx.set_save_info(&doc_url, "Baku", "Baku", "5.3.0");
+    let _ = fbx.set_save_info(&doc_url, "Baku", "Baku", ba_bl_ops::BLENDER_VERSION);
 
     let global_scale = scene::unit_scale_cm(scene);
     let global_matrix = DMat4::from_scale(DVec3::splat(global_scale)) * AXIS;

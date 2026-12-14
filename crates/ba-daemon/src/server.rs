@@ -1390,7 +1390,7 @@ mod tests {
         let shared = Shared::new(
             "test".into(),
             Arc::new(crate::jobs::JobQueue::new(32)),
-            "5.3".into(),
+            "5.4".into(),
             false,
             Some(true),
             None,

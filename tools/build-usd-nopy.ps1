@@ -4,7 +4,7 @@
 Builds a Python-, GL-, Vulkan- and Metal-free OpenUSD 26.08 (usd_ms.dll) for Baku on Windows x64.
 
 .DESCRIPTION
-Blender 5.3 ships a Python-, GL- and Vulkan-enabled USD in its dependency tree. A no-Python Baku
+Blender 5.4 ships a Python-, GL- and Vulkan-enabled USD in its dependency tree. A no-Python Baku
 needs neither (and must not carry) python3*.dll, boost::python, OPENGL32.dll or vulkan-1.dll, and
 it must not require an interpreter at build or run time. This script rebuilds USD 26.08 from the
 same pinned upstream tarball, with the same Blender patches, the same internal namespace
@@ -45,7 +45,7 @@ Environment (explicit paths are never guessed; see the fallbacks below):
   USD_TARBALL      upstream tarball. Default: $WorkDir\usd-v26.08.tar.gz, then
                    $HOME\work\no-python\usd-v26.08.tar.gz; otherwise fetched from GitHub. Its
                    SHA-256 is pinned below and checked before any archive is extracted.
-  BLENDER_LIBDIR   Blender 5.3 prebuilt deps (read only), e.g. C:\Users\me\bl. BASE_LIBDIR is
+  BLENDER_LIBDIR   Blender 5.4 prebuilt deps (read only), e.g. C:\Users\me\bl. BASE_LIBDIR is
                    accepted as an alias. An explicit path that is not a complete lib dir fails
                    immediately instead of falling back to another tree.
   BLENDER_SRC      Blender source tree, used to find the USD patches when PATCHDIR is not set.
@@ -106,7 +106,7 @@ function Stop-Build([string] $Message) {
 # ---------------------------------------------------------------------------
 $UsdVersion = '26.08'
 # SHA-256 of https://github.com/PixarAnimationStudios/OpenUSD/archive/v26.08.tar.gz (the tarball
-# Blender 5.3 builds from; its MD5 is 333b9530b83bf74036af45d25bdaa4a0). Checked before ANY cached
+# Blender 5.4 builds from; its MD5 is 333b9530b83bf74036af45d25bdaa4a0). Checked before ANY cached
 # or freshly downloaded archive is extracted: a different source can change hunk counts or the ABI.
 $UsdSha256 = '4bccbb95cddda1dbeef2f74a08b9456352f2aa91bfd4578c0c613009c7950149'
 $UsdUri = "https://github.com/PixarAnimationStudios/OpenUSD/archive/v$UsdVersion.tar.gz"
@@ -114,7 +114,7 @@ $UsdUri = "https://github.com/PixarAnimationStudios/OpenUSD/archive/v$UsdVersion
 # (build_files\build_environment\cmake\usd.cmake).
 $UsdNamespace = 'pxrBlender_v' + ($UsdVersion -replace '\.', '_')
 
-# Blender 5.3 applies these to USD 26.08 in exactly this order (usd.cmake, PATCH_COMMAND).
+# Blender 5.4 applies these to USD 26.08 in exactly this order (usd.cmake, PATCH_COMMAND).
 $Patches = @(
     'usd.diff',
     'usd_core_profile.diff',
@@ -628,7 +628,7 @@ $arguments = @(
     '-DPXR_ENABLE_VULKAN_SUPPORT=OFF',
     '-DPXR_ENABLE_METAL_SUPPORT=OFF',
 
-    # ---- ABI: match Blender 5.3's bundled USD ------------------------------
+    # ---- ABI: match Blender 5.4's bundled USD ------------------------------
     "-DPXR_SET_INTERNAL_NAMESPACE=$UsdNamespace",
 
     # ---- features we keep ---------------------------------------------------

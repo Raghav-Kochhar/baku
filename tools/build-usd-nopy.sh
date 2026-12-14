@@ -7,7 +7,7 @@
 #
 # Why this exists
 # ---------------
-# Blender 5.3 ships a Python- and GL-enabled USD built into its dependency tree.
+# Blender 5.4 ships a Python- and GL-enabled USD built into its dependency tree.
 # A no-python Baku does not need (and must not carry) libpython, boost::python,
 # libGL/libX11 or libvulkan, and it must not require a Python interpreter at
 # build or run time. This script rebuilds USD 26.08 from the same upstream
@@ -35,7 +35,7 @@
 #                    ~/work/usd-nogl-spike/usd-v26.08.tar.gz; otherwise fetched
 #                    from GitHub. Its SHA-256 is pinned below and checked before
 #                    any archive is extracted.
-#   BLENDER_LIBDIR   Blender 5.3 prebuilt deps (read only). BASE_LIBDIR is
+#   BLENDER_LIBDIR   Blender 5.4 prebuilt deps (read only). BASE_LIBDIR is
 #                    accepted as an alias. When neither is set, a short list of
 #                    known checkouts is tried; an explicit path that is not a
 #                    complete lib/<platform> dir fails immediately.
@@ -98,14 +98,14 @@ set -euo pipefail
 
 USD_VERSION="26.08"
 # SHA-256 of https://github.com/PixarAnimationStudios/OpenUSD/archive/v26.08.tar.gz
-# (the tarball Blender 5.3 builds from; its MD5 is 333b9530b83bf74036af45d25bdaa4a0).
+# (the tarball Blender 5.4 builds from; its MD5 is 333b9530b83bf74036af45d25bdaa4a0).
 # Checked before ANY cached or freshly downloaded archive is extracted: a
 # different source can change hunk counts, the ABI or the RPATH contract.
 USD_SHA256="4bccbb95cddda1dbeef2f74a08b9456352f2aa91bfd4578c0c613009c7950149"
 USD_URI="https://github.com/PixarAnimationStudios/OpenUSD/archive/v${USD_VERSION}.tar.gz"
 USD_NAMESPACE="pxrBlender_v$(printf '%s' "$USD_VERSION" | tr '.' '_')"   # pxrBlender_v26_08
 
-# Patches Blender 5.3 applies to USD 26.08, in this exact order.
+# Patches Blender 5.4 applies to USD 26.08, in this exact order.
 PATCHES="usd.diff usd_core_profile.diff usd_ctor.diff usd_noboost.diff usd_no_vulkan_sdk.diff usd_storm_vulkan.diff usd_vulkan_headless_3931.diff"
 
 DO_CLEAN=0
@@ -501,7 +501,7 @@ ARGS=(
   -DPXR_ENABLE_VULKAN_SUPPORT=OFF
   -DPXR_ENABLE_METAL_SUPPORT=OFF
 
-  # ---- ABI: match Blender 5.3's bundled USD ------------------------------
+  # ---- ABI: match Blender 5.4's bundled USD ------------------------------
   -DPXR_SET_INTERNAL_NAMESPACE="$USD_NAMESPACE"
 
   # ---- features we keep ---------------------------------------------------

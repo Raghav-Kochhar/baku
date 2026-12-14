@@ -1,6 +1,6 @@
 # Build the same pinned Blender/Cycles library as build-blender.sh, using VS 2022 x64.
 #
-# The library is Blender 5.3.0 built as baku.dll with:
+# The library is Blender 5.4.0 alpha built as baku.dll with:
 # - WITH_BAKU_LIB=ON (exports the ba_* C ABI symbols)
 # - WITH_PYTHON=OFF: no CPython in the package. Scene scripts run in the confined Psychoscript VM
 #   (script.run), the operators and exporters Blender writes in Python are native crates (bl_ops,
@@ -17,7 +17,7 @@
 # tools/build-usd-nopy.ps1 and links against its libdir-nopy-windows_x64 overlay instead. After the
 # install it runs a fail-closed PE gate: baku.dll, usd_ms.dll and bf_intern_ktx_bridge.dll must be
 # non-empty PE images exporting their ABI symbols, no .dll/.exe anywhere may import python3*.dll or
-# export a CPython/boost::python symbol, and no .py/.pyc/.pyo/5.3\python/__pycache__ may exist
+# export a CPython/boost::python symbol, and no .py/.pyc/.pyo/5.4\python/__pycache__ may exist
 # (only the SPDX Python-2.0.txt license text is exempt). BAKU_SCAN_ONLY=1 runs that gate alone,
 # read-only, against the existing install.
 #
@@ -42,7 +42,7 @@ $libs = Location-Or $env:BLENDER_LIBDIR "$src\lib\windows_x64"
 $build = Location-Or $env:BLENDER_BUILD_DIR "$root\build-baku"
 $optix = "$root\optix-dev"
 $prefix = Location-Or $env:BAKU_LIB_DIR "$HOME\opt\baku\lib"
-$patch = Location-Or $env:BAKU_PATCH "$PSScriptRoot\..\patches\blender-5.3-ba-lib.patch"
+$patch = Location-Or $env:BAKU_PATCH "$PSScriptRoot\..\patches\blender-5.4-ba-lib.patch"
 $usdWork = Location-Or $env:BAKU_USD_WORKDIR "$root\usd-nopy-windows_x64"
 $usdOverlay = Location-Or $env:BAKU_USD_OVERLAY "$root\libdir-nopy-windows_x64"
 if ($Jobs -lt 1) { throw 'Jobs must be positive' }
@@ -174,8 +174,8 @@ function Test-NoPythonInstall([string] $InstallDir) {
 
     # No Python payload anywhere: no interpreter tree, no Python source or caches. The single
     # exemption is Blender's own SPDX license text.
-    if (Test-Path -LiteralPath (Join-Path $InstallDir '5.3\python')) {
-        $bad.Add('5.3\python exists: the lib ships an interpreter')
+    if (Test-Path -LiteralPath (Join-Path $InstallDir '5.4\python')) {
+        $bad.Add('5.4\python exists: the lib ships an interpreter')
     }
     $payload = @(Get-ChildItem -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue | Where-Object {
             $relative = $_.FullName.Substring($InstallDir.Length + 1)
@@ -211,26 +211,36 @@ function Checkout($Dir, $Url, $Ref) {
         Invoke-Checked git @('clone', '-c', 'core.autocrlf=false', '--depth', '1', '--branch', $Ref, $Url, $Dir)
     }
 }
-Checkout $src https://projects.blender.org/blender/blender.git v5.3.0
-if ((Invoke-Checked git @('-C', $src, 'rev-parse', 'HEAD')) -ne '02f0899d78e374b63e7181d9061e1f7ab03419cc') {
-    throw "Expected Blender 5.3.0 (02f0899d) in $src"
+$blenderCommit = '19b49268ac05cb5f3acdecb16927c0342a6836f8'
+if (!(Test-Path "$src\.git")) {
+    Invoke-Checked git @('init', '-q', $src)
+    Invoke-Checked git @('-C', $src, 'remote', 'add', 'origin', 'https://projects.blender.org/blender/blender.git')
+    Invoke-Checked git @('-C', $src, 'fetch', '--depth', '1', 'origin', $blenderCommit)
+    Invoke-Checked git @('-C', $src, 'lfs', 'install', '--local')
+    Invoke-Checked git @('-C', $src, '-c', 'core.autocrlf=false', '-c', 'lfs.fetchexclude=tests/**', 'checkout', '-q', 'FETCH_HEAD')
+    Invoke-Checked git @('-C', $src, 'lfs', 'pull', '--exclude=tests/**')
+}
+if ((Invoke-Checked git @('-C', $src, 'rev-parse', 'HEAD')) -ne $blenderCommit) {
+    throw "Expected Blender 5.4.0 alpha (19b49268) in $src"
 }
 # Fetch Blender's exact submodule revision, including Git LFS payloads. A prepared lib dir (a lane's
 # overlay, a Python-free OpenUSD) carries no .git and is used as it is.
-$libCommit = '4d0478217fd7f53e785cdbac95de8f726f35cd55'
+$libCommit = '877c39f494ea17402a1d9ce8cc078bddb754cc74'
 $gitItem = Get-Item -LiteralPath "$libs\.git" -Force -ErrorAction SilentlyContinue
 $isOverlay = $null -ne $gitItem -and ($gitItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0
 if ($isOverlay) {
     Write-Host "Prepared lib overlay $libs (.git is a junction): skipping git lfs pull"
 } elseif (Test-Path "$libs\.git") {
-    if ((Invoke-Checked git @('-C', $libs, 'rev-parse', 'HEAD')) -ne $libCommit) { throw "Wrong Blender 5.3 Windows libraries in $libs" }
+    if ((Invoke-Checked git @('-C', $libs, 'rev-parse', 'HEAD')) -ne $libCommit) { throw "Wrong Blender 5.4 Windows libraries in $libs" }
+    Invoke-Checked git @('-C', $libs, 'lfs', 'install', '--local')
     Invoke-Checked git @('-C', $libs, 'lfs', 'pull')
 } elseif (!(Test-Path "$libs\imath") -or !(Test-Path "$libs\tbb")) {
     Invoke-Checked git @('init', '-q', $libs)
     Invoke-Checked git @('-C', $libs, 'remote', 'add', 'origin', 'https://projects.blender.org/blender/lib-windows_x64.git')
     Invoke-Checked git @('-C', $libs, 'fetch', '--depth', '1', 'origin', $libCommit)
     Invoke-Checked git @('-C', $libs, '-c', 'core.autocrlf=false', 'checkout', '-q', 'FETCH_HEAD')
-    if ((Invoke-Checked git @('-C', $libs, 'rev-parse', 'HEAD')) -ne $libCommit) { throw "Wrong Blender 5.3 Windows libraries in $libs" }
+    if ((Invoke-Checked git @('-C', $libs, 'rev-parse', 'HEAD')) -ne $libCommit) { throw "Wrong Blender 5.4 Windows libraries in $libs" }
+    Invoke-Checked git @('-C', $libs, 'lfs', 'install', '--local')
     Invoke-Checked git @('-C', $libs, 'lfs', 'pull')
 } else {
     Write-Host "Prepared lib dir $libs (no .git): used as it is"
@@ -357,14 +367,14 @@ foreach ($templates in @("$prefix\usd\usd\resources\codegenTemplates", "$prefix\
 
 # Keep the verified stock build for parity tests; install only its CUDA and OptiX kernels.
 $patterns = 'kernel_sm_*.cubin.zst','kernel_compute_*.ptx.zst','kernel_optix*.ptx.zst'
-$relative = '5.3/scripts/addons_core/cycles/lib'
-$portable = Location-Or $env:PORTABLE_BLENDER_DIR "$root\blender-portable"
+$relative = '5.4/scripts/addons_core/cycles/lib'
+$portable = Location-Or $env:PORTABLE_BLENDER_DIR "$root\blender-portable-19b49268ac05"
 if (!$env:PORTABLE_BLENDER_DIR -and !(Test-Path "$portable/blender.exe")) {
-    $zip = Join-Path $build 'blender-5.3.0-windows-x64.zip'
+    $zip = Join-Path $build 'blender-5.4.0-windows-x64.zip'
     try {
         Invoke-Checked curl.exe @('-fsSL', '--retry', '3', '-o', $zip,
-            'https://download.blender.org/release/Blender5.3/blender-5.3.0-windows-x64.zip')
-        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne '3ac567a63d59d9934f7b9213bfb27ba05760e1fb366f8f55c381573ec3eabfa8') {
+            'https://cdn.builder.blender.org/download/daily/blender-5.4.0-alpha+main.19b49268ac05-windows.amd64-release.zip')
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne 'c277c3086a1681ae5d065253a942c0a779a21335622a81cc0b52430efbf38bb2') {
             throw 'Blender Windows distribution checksum mismatch'
         }
         New-Item -ItemType Directory -Force -Path $portable | Out-Null

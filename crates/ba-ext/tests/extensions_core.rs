@@ -95,7 +95,7 @@ fn make_pkg_files(
                 "example": {"n": 2}
             }
         },
-        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.3"},
+        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.4"},
         "quickstart": {
             op_name: {"intents": intents}
         },
@@ -591,7 +591,7 @@ fn regression_3_rejects_non_lowercase_js_mjs_entry_and_modules() {
             "id": "acme.upper",
             "version": "1.0.0",
             "summary": "Upper JS test.",
-            "runtime": {"abi": "baku.ps-esm/1", "blender": "5.3"},
+            "runtime": {"abi": "baku.ps-esm/1", "blender": "5.4"},
             "cards": {"op.a": {"usage": "Run.", "example": {}}},
             "operations": {
                 "op.a": {"entry": "esm/op.JS#run", "schema": "schemas/op.json", "effects": ["read"]}
@@ -626,7 +626,7 @@ fn regression_3_rejects_non_lowercase_js_mjs_entry_and_modules() {
             "id": "acme.esmext",
             "version": "1.0.0",
             "summary": "Non-js suffix test.",
-            "runtime": {"abi": "baku.ps-esm/1", "blender": "5.3"},
+            "runtime": {"abi": "baku.ps-esm/1", "blender": "5.4"},
             "cards": {"op.a": {"usage": "Run.", "example": {}}},
             "operations": {
                 "op.a": {"entry": "esm/op.esm#run", "schema": "schemas/op.json", "effects": ["read"]}
@@ -809,7 +809,7 @@ fn regression_7_check_plan_enforces_operation_declared_effects() {
                 "op.one": {"cap": "op.one", "usage": "Scene only.", "example": {}},
                 "op.two": {"cap": "op.two", "usage": "Render only.", "example": {}}
             },
-            "runtime": {"abi": "baku.ps-esm/1", "blender": "5.3"},
+            "runtime": {"abi": "baku.ps-esm/1", "blender": "5.4"},
             "operations": {
                 "op.one": {"entry": "esm/op.js#run", "schema": "schemas/op.json", "effects": ["scene"]},
                 "op.two": {"entry": "esm/op.js#run", "schema": "schemas/op.json", "effects": ["render"]}

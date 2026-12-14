@@ -4,7 +4,7 @@
 //! tangents, per-node morph weights, multi-component nodes, texture colorspace roles,
 //! \`KHR_materials_variants\` in stock Blender, and the export options that used to be
 //! accepted and ignored. Set BA_GLTF_TEST_DIR to keep the pairs for tools/gltf/validate.cjs;
-//! the stock Blender 5.3 oracle (\`BA_STOCK_BLENDER\`) is a separate process, because this lib
+//! the stock Blender 5.4 oracle (\`BA_STOCK_BLENDER\`) is a separate process, because this lib
 //! carries no Python interpreter to run the add-on in-process.
 #![cfg(feature = "script")]
 
@@ -36,7 +36,7 @@ fn make_ctx<'a>(
     }
 }
 
-/// The pinned stock Blender 5.3 oracle: \`BA_STOCK_BLENDER\`, default \`~/opt/blender/blender\`.
+/// The pinned stock Blender 5.4 oracle: \`BA_STOCK_BLENDER\`, default \`~/opt/blender/blender\`.
 /// The version is checked, not assumed: a different Blender would change the add-on's defaults.
 fn stock_blender() -> PathBuf {
     let stock = std::env::var_os("BA_STOCK_BLENDER")
@@ -46,7 +46,7 @@ fn stock_blender() -> PathBuf {
         });
     assert!(
         stock.is_file(),
-        "stock Blender 5.3 not found at {} (set BA_STOCK_BLENDER)",
+        "stock Blender 5.4 not found at {} (set BA_STOCK_BLENDER)",
         stock.display()
     );
     let version = Command::new(&stock)
@@ -58,14 +58,14 @@ fn stock_blender() -> PathBuf {
         .expect("run stock Blender --version");
     let text = String::from_utf8_lossy(&version.stdout);
     assert!(
-        version.status.success() && text.contains("Blender 5.3"),
-        "stock Blender at {} is not the pinned 5.3 oracle: {text}",
+        version.status.success() && text.contains("Blender 5.4"),
+        "stock Blender at {} is not the pinned 5.4 oracle: {text}",
         stock.display()
     );
     stock
 }
 
-/// Run stock Blender 5.3 in its own clean process: no candidate library on any loader path, no
+/// Run stock Blender 5.4 in its own clean process: no candidate library on any loader path, no
 /// Baku datafiles, and no inherited Blender resource overrides. Opening \`blend\` first then runs
 /// \`py\`. Returns stdout and stderr together.
 fn stock_python(stock: &Path, blend: Option<&Path>, py: &str) -> String {
@@ -1177,7 +1177,7 @@ return {
 }
 
 /// \`KHR_materials_variants\` was a private layout only this importer could read. Stock Blender
-/// 5.3's own properties must hold the variant names and the per-slot materials, read here by the
+/// 5.4's own properties must hold the variant names and the per-slot materials, read here by the
 /// real add-on from a saved .blend.
 #[test]
 fn khr_materials_variants_stock_reopen() {

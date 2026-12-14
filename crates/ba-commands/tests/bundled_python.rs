@@ -169,7 +169,7 @@ fn the_lib_ships_no_cpython_and_the_exporters_are_native() {
     let lib_dir = lib_dir();
 
     // No bundled interpreter, at any of the paths Blender's own install would use.
-    let python = lib_dir.join("5.3/python");
+    let python = lib_dir.join("5.4/python");
     assert!(
         !python.exists(),
         "{} exists: the lib must carry no CPython",

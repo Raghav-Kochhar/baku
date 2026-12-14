@@ -1,4 +1,4 @@
-//! Safe + raw FFI bindings to `libbaku.so` (Blender 5.3.0 in-process C ABI shim).
+//! Safe + raw FFI bindings to `libbaku.so` (Blender 5.4.0 in-process C ABI shim).
 //!
 //! All calls must occur on Blender's main thread (the thread that called `ba_init`).
 
@@ -616,7 +616,7 @@ fn abi_bool(manifest: &serde_json::Value, path: &str) -> Result<bool> {
 
 /// Check the loaded library's ABI manifest against this crate before Blender is brought up.
 ///
-/// The manifest is JSON: {"abi_version": 1, "blender_version": "5.3.0", "struct_sizes": {...},
+/// The manifest is JSON: {"abi_version": 1, "blender_version": "5.4.0", "struct_sizes": {...},
 /// "struct_alignments": {...}, "features": {...}}. Every field of this ABI version is required and
 /// compared - a missing field is a hard error, never a skipped check: a library that omits a
 /// struct's size is exactly the library whose layout this crate cannot trust. Only additional

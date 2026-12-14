@@ -519,7 +519,7 @@ fn shipped_datafiles() -> PathBuf {
     ) {
         (Some(dir), _) => dir,
         (None, Some(dir)) => dir.join("datafiles"),
-        (None, None) => lib_dir.unwrap_or_default().join("5.3").join("datafiles"),
+        (None, None) => lib_dir.unwrap_or_default().join("5.4").join("datafiles"),
     };
     assert!(
         datafiles.is_dir(),

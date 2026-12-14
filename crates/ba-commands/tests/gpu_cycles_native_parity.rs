@@ -1,5 +1,5 @@
 //! GPU Cycles parity tests (CUDA/OptiX on Linux, Metal on macOS) for native Rust Cycles
-//! registration: verifies GPU renders and GPU bakes match stock Blender 5.3.0 pixel-for-pixel.
+//! registration: verifies GPU renders and GPU bakes match stock Blender 5.4.0 pixel-for-pixel.
 //!
 //! Run through the GPU slot queue:
 //!   cargo test -p ba-commands --test gpu_cycles_native_parity -- --ignored
@@ -172,7 +172,7 @@ return true;
         assert_eq!(
             max_channel_diff(&ob, &sb),
             0,
-            "{backend} GPU render differed from stock Blender 5.3.0"
+            "{backend} GPU render differed from stock Blender 5.4.0"
         );
 
         // --- GPU Bake Parity ---
@@ -267,10 +267,10 @@ return true;
         let stock_px: Vec<i64> = serde_json::from_str(line).unwrap();
         assert_eq!(
             ours_px, stock_px,
-            "{backend} GPU bake float pixels differed from stock Blender 5.3.0"
+            "{backend} GPU bake float pixels differed from stock Blender 5.4.0"
         );
         eprintln!(
-            "GPU {backend} PARITY PASSED: render bit-identical (0 diff) & bake float-identical to stock Blender 5.3.0!"
+            "GPU {backend} PARITY PASSED: render bit-identical (0 diff) & bake float-identical to stock Blender 5.4.0!"
         );
     }
 

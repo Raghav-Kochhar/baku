@@ -110,7 +110,7 @@ fn build_pkg_variant(id: &str, version: &str, salt: u8) -> BTreeMap<String, Vec<
                 "example": {"x": 1}
             }
         },
-        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.3"},
+        "runtime": {"abi": "baku.ps-esm/1", "blender": "5.4"},
         "operations": {
             "op.run": {
                 "entry": "esm/main.js#run",

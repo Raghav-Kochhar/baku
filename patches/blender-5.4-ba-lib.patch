@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 99491051..84983346 100644
+index 54222d31e..c99504b0a 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -220,6 +220,16 @@ Enable internal API error checking to track invalid data to prevent a crash on a
@@ -19,7 +19,7 @@ index 99491051..84983346 100644
  option(WITH_PYTHON_MODULE "\
  Enable building as a Python module which runs without a user interface, \
  like running regular Blender in background mode. \
-@@ -1350,11 +1360,18 @@ if(WITH_PYTHON_MODULE AND WITH_PYTHON_INSTALL)
+@@ -1365,11 +1375,18 @@ if(WITH_PYTHON_MODULE AND WITH_PYTHON_INSTALL)
    message(FATAL_ERROR "WITH_PYTHON_MODULE requires WITH_PYTHON_INSTALL to be OFF")
  endif()
  
@@ -41,7 +41,7 @@ index 99491051..84983346 100644
  
  if(WITH_CYCLES)
    set_and_warn_dependency(WITH_PUGIXML WITH_CYCLES_OSL          OFF)
-@@ -2451,6 +2468,11 @@ if(WITH_ASSERT_ABORT)
+@@ -2470,6 +2487,11 @@ if(WITH_ASSERT_ABORT)
    add_definitions(-DWITH_ASSERT_ABORT)
  endif()
  
@@ -54,10 +54,10 @@ index 99491051..84983346 100644
  if(WITH_ASSERT_RELEASE)
    # CMake seemingly be setting the NDEBUG flag on its own already on some configurations
 diff --git a/build_files/cmake/macros.cmake b/build_files/cmake/macros.cmake
-index fe2899ac..6aae9c2a 100644
+index 093ad3a63..4279fbe30 100644
 --- a/build_files/cmake/macros.cmake
 +++ b/build_files/cmake/macros.cmake
-@@ -1529,7 +1529,14 @@ function(windows_install_shared_manifest)
+@@ -1540,7 +1540,14 @@ function(windows_install_shared_manifest)
    if(WINDOWS_INSTALL_RELEASE)
      set(WINDOWS_CONFIGURATIONS "${WINDOWS_CONFIGURATIONS};Release;RelWithDebInfo;MinSizeRel")
    endif()
@@ -74,10 +74,10 @@ index fe2899ac..6aae9c2a 100644
      if(WINDOWS_INSTALL_DEBUG)
        list(APPEND WINDOWS_SHARED_MANIFEST_DEBUG ${WINDOWS_INSTALL_FILES})
 diff --git a/build_files/cmake/platform/dependency_targets.cmake b/build_files/cmake/platform/dependency_targets.cmake
-index 6cd10428..ea9c535b 100644
+index d44a03ad9..fb7b0c0b2 100644
 --- a/build_files/cmake/platform/dependency_targets.cmake
 +++ b/build_files/cmake/platform/dependency_targets.cmake
-@@ -423,11 +423,20 @@ if(WITH_AUDASPACE)
+@@ -451,11 +451,20 @@ if(WITH_AUDASPACE)
    if(WITH_RUBBERBAND)
      target_compile_definitions(bf_deps_optional_audaspace INTERFACE WITH_RUBBERBAND)
    endif()
@@ -103,7 +103,7 @@ index 6cd10428..ea9c535b 100644
  endif()
  
 diff --git a/extern/mantaflow/CMakeLists.txt b/extern/mantaflow/CMakeLists.txt
-index 937d3b1f..735c54a5 100644
+index 937d3b1f1..735c54a5a 100644
 --- a/extern/mantaflow/CMakeLists.txt
 +++ b/extern/mantaflow/CMakeLists.txt
 @@ -193,13 +193,9 @@ set(SRC
@@ -158,7 +158,7 @@ index 937d3b1f..735c54a5 100644
  
  blender_add_lib(extern_mantaflow "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
 diff --git a/extern/mantaflow/helper/pwrapper/pclass.h b/extern/mantaflow/helper/pwrapper/pclass.h
-index 334ab9fb..a5cc9c6c 100644
+index 334ab9fb1..a5cc9c6c0 100644
 --- a/extern/mantaflow/helper/pwrapper/pclass.h
 +++ b/extern/mantaflow/helper/pwrapper/pclass.h
 @@ -20,6 +20,7 @@
@@ -189,7 +189,7 @@ index 334ab9fb..a5cc9c6c 100644
    {
 diff --git a/extern/mantaflow/helper/pwrapper/pwrapper_baku.cpp b/extern/mantaflow/helper/pwrapper/pwrapper_baku.cpp
 new file mode 100644
-index 00000000..1b44a938
+index 000000000..1b44a9387
 --- /dev/null
 +++ b/extern/mantaflow/helper/pwrapper/pwrapper_baku.cpp
 @@ -0,0 +1,1682 @@
@@ -1878,7 +1878,7 @@ index 00000000..1b44a938
 \ No newline at end of file
 diff --git a/extern/mantaflow/helper/pwrapper/pwrapper_baku.h b/extern/mantaflow/helper/pwrapper/pwrapper_baku.h
 new file mode 100644
-index 00000000..37b033c3
+index 000000000..37b033c33
 --- /dev/null
 +++ b/extern/mantaflow/helper/pwrapper/pwrapper_baku.h
 @@ -0,0 +1,125 @@
@@ -2009,7 +2009,7 @@ index 00000000..37b033c3
 +}  // namespace Pb
 \ No newline at end of file
 diff --git a/extern/mantaflow/helper/pwrapper/pythonInclude.h b/extern/mantaflow/helper/pwrapper/pythonInclude.h
-index 0f78c664..ce187a72 100644
+index 0f78c6641..ce187a72f 100644
 --- a/extern/mantaflow/helper/pwrapper/pythonInclude.h
 +++ b/extern/mantaflow/helper/pwrapper/pythonInclude.h
 @@ -14,35 +14,46 @@
@@ -2082,7 +2082,7 @@ index 0f78c664..ce187a72 100644
 +#endif
 \ No newline at end of file
 diff --git a/extern/mantaflow/preprocessed/grid.h b/extern/mantaflow/preprocessed/grid.h
-index 2c4296e7..5f3123d5 100644
+index 2c4296e78..5f3123d56 100644
 --- a/extern/mantaflow/preprocessed/grid.h
 +++ b/extern/mantaflow/preprocessed/grid.h
 @@ -24,6 +24,7 @@
@@ -2141,7 +2141,7 @@ index 2c4296e7..5f3123d5 100644
    PbArgs _args;
  }
 diff --git a/extern/mantaflow/preprocessed/mesh.h b/extern/mantaflow/preprocessed/mesh.h
-index b5de66ce..3fa0d0cb 100644
+index b5de66ce0..3fa0d0cba 100644
 --- a/extern/mantaflow/preprocessed/mesh.h
 +++ b/extern/mantaflow/preprocessed/mesh.h
 @@ -27,6 +27,7 @@
@@ -2234,7 +2234,7 @@ index b5de66ce..3fa0d0cb 100644
    //! optionally , we might have an associated grid from which to grab new data
    Grid<T> *mpGridSource;  //! unfortunately , we need to distinguish mac vs regular vec3
 diff --git a/extern/mantaflow/preprocessed/particle.h b/extern/mantaflow/preprocessed/particle.h
-index 7e0c64e6..aa6301d5 100644
+index 7e0c64e6d..aa6301d5f 100644
 --- a/extern/mantaflow/preprocessed/particle.h
 +++ b/extern/mantaflow/preprocessed/particle.h
 @@ -24,6 +24,7 @@
@@ -2318,10 +2318,10 @@ index 7e0c64e6..aa6301d5 100644
    //! optionally , we might have an associated grid from which to grab new data
    Grid<T> *mpGridSource;  //! unfortunately , we need to distinguish mac vs regular vec3
 diff --git a/intern/CMakeLists.txt b/intern/CMakeLists.txt
-index 12b8725f..914297f5 100644
+index 5e2d9b7db..d135381cc 100644
 --- a/intern/CMakeLists.txt
 +++ b/intern/CMakeLists.txt
-@@ -83,6 +83,9 @@ if(WITH_MESHOPTIMIZER)
+@@ -82,6 +82,9 @@ if(WITH_MESHOPTIMIZER)
    add_subdirectory(meshoptimizer_bridge)
  endif()
  
@@ -2332,12 +2332,12 @@ index 12b8725f..914297f5 100644
    add_subdirectory(ktx_bridge)
  endif()
 diff --git a/intern/cycles/blender/CCL_api.h b/intern/cycles/blender/CCL_api.h
-index 8f7b3c44..6bc6b58b 100644
+index ecb17ad4f..0498c69f8 100644
 --- a/intern/cycles/blender/CCL_api.h
 +++ b/intern/cycles/blender/CCL_api.h
-@@ -5,17 +5,43 @@
- #pragma once
+@@ -6,17 +6,43 @@
  
+ #include <functional>
  #include <string>
 +#include <vector>
  
@@ -2381,7 +2381,7 @@ index 8f7b3c44..6bc6b58b 100644
  
  bool CCL_resolve_texture_cache(const Image *image,
 diff --git a/intern/cycles/blender/CMakeLists.txt b/intern/cycles/blender/CMakeLists.txt
-index 50828515..4d8e7a90 100644
+index 508285156..4d8e7a90a 100644
 --- a/intern/cycles/blender/CMakeLists.txt
 +++ b/intern/cycles/blender/CMakeLists.txt
 @@ -29,7 +29,6 @@ set(SRC
@@ -2414,7 +2414,7 @@ index 50828515..4d8e7a90 100644
 +endif()
 diff --git a/intern/cycles/blender/ba_ccl_bridge.cpp b/intern/cycles/blender/ba_ccl_bridge.cpp
 new file mode 100644
-index 00000000..da25a4ab
+index 000000000..49845c83f
 --- /dev/null
 +++ b/intern/cycles/blender/ba_ccl_bridge.cpp
 @@ -0,0 +1,1637 @@
@@ -2876,7 +2876,7 @@ index 00000000..da25a4ab
 +    /* Compile to the .oso beside the .osl, where osl.py copies it. */
 +    char oso_path[FILE_MAX];
 +    BLI_strncpy(oso_path, script_path.c_str(), sizeof(oso_path));
-+    BLI_path_extension_replace(oso_path, sizeof(oso_path), ".oso");
++    BLI_path_extension_replace(MutableCStr(oso_path), ".oso");
 +    if (!ba_osl_compile_file(script_path, oso_path, r_error)) {
 +      return false;
 +    }
@@ -3030,7 +3030,7 @@ index 00000000..da25a4ab
 +      }
 +    }
 +    else {
-+      sock = bke::node_add_socket(ntree, node, in_out, idname, param.name.c_str(), label.c_str());
++      sock = bke::node_add_socket(ntree, node, in_out, UString(idname), param.name.c_str(), label.c_str());
 +      if (!sock) {
 +        continue;
 +      }
@@ -3974,7 +3974,7 @@ index 00000000..da25a4ab
 +     *   scene's render path names the file with its frame number and the format's extension. */
 +    char probe[FILE_MAX];
 +    BLI_strncpy(probe, input_filepath, sizeof(probe));
-+    const bool has_frame_tag = BLI_path_frame(probe, sizeof(probe), frame_start, 0);
++    const bool has_frame_tag = BLI_path_frame(MutableCStr(probe), frame_start, 0);
 +    bool sequence = has_frame_tag || frame_end > frame_start;
 +    if (!sequence && !BLI_is_file(input_filepath)) {
 +      sequence = true;
@@ -4056,7 +4056,7 @@ index 00000000..da25a4ab
 +
 +}  // extern "C"
 diff --git a/intern/cycles/blender/geometry.cpp b/intern/cycles/blender/geometry.cpp
-index 33f84351..d523d906 100644
+index 33f843519..d523d9068 100644
 --- a/intern/cycles/blender/geometry.cpp
 +++ b/intern/cycles/blender/geometry.cpp
 @@ -167,8 +167,10 @@ Geometry *BlenderSync::sync_geometry(BObjectInfo &b_ob_info,
@@ -4073,7 +4073,7 @@ index 33f84351..d523d906 100644
  
    if (!sync) {
 diff --git a/intern/cycles/blender/object.cpp b/intern/cycles/blender/object.cpp
-index 354727e0..2d2ea724 100644
+index 354727e0f..2d2ea724c 100644
 --- a/intern/cycles/blender/object.cpp
 +++ b/intern/cycles/blender/object.cpp
 @@ -242,6 +242,11 @@ Object *BlenderSync::sync_object(blender::ViewLayer &b_view_layer,
@@ -4100,7 +4100,7 @@ index 354727e0..2d2ea724 100644
    const float subframe_center = b_scene->r.subframe;
    float frame_center_delta = 0.0f;
 diff --git a/intern/cycles/blender/session.cpp b/intern/cycles/blender/session.cpp
-index 902263fa..c2d41e29 100644
+index 61a1ff4af..5a0476fe2 100644
 --- a/intern/cycles/blender/session.cpp
 +++ b/intern/cycles/blender/session.cpp
 @@ -2,6 +2,7 @@
@@ -4197,7 +4197,7 @@ index 902263fa..c2d41e29 100644
 +  ccl::BlenderSession::cancel_offline_renders();
 +}
 diff --git a/intern/cycles/blender/session.h b/intern/cycles/blender/session.h
-index 26c52a70..edc2e5e7 100644
+index 26c52a70c..edc2e5e7c 100644
 --- a/intern/cycles/blender/session.h
 +++ b/intern/cycles/blender/session.h
 @@ -89,6 +89,9 @@ class BlenderSession {
@@ -4223,7 +4223,7 @@ index 26c52a70..edc2e5e7 100644
  
    /* Check whether session error happened.
 diff --git a/intern/cycles/blender/sync.cpp b/intern/cycles/blender/sync.cpp
-index 1bd30c73..7e586997 100644
+index b3208cc7a..5bd5b276b 100644
 --- a/intern/cycles/blender/sync.cpp
 +++ b/intern/cycles/blender/sync.cpp
 @@ -315,6 +315,11 @@ void BlenderSync::sync_data(blender::RenderData &b_render,
@@ -4258,7 +4258,7 @@ index 1bd30c73..7e586997 100644
  
  void BlenderSync::sync_integrator(blender::ViewLayer &b_view_layer,
 diff --git a/intern/cycles/blender/sync.h b/intern/cycles/blender/sync.h
-index 3ef1e136..45823485 100644
+index 3ef1e1367..45823485d 100644
 --- a/intern/cycles/blender/sync.h
 +++ b/intern/cycles/blender/sync.h
 @@ -301,6 +301,19 @@ class BlenderSync {
@@ -4282,7 +4282,7 @@ index 3ef1e136..45823485 100644
  
  CCL_NAMESPACE_END
 diff --git a/intern/cycles/device/metal/bvh.mm b/intern/cycles/device/metal/bvh.mm
-index 262e84dc..46b1d202 100644
+index 262e84dc5..46b1d202f 100644
 --- a/intern/cycles/device/metal/bvh.mm
 +++ b/intern/cycles/device/metal/bvh.mm
 @@ -51,17 +51,6 @@ struct BVHMetalBuildThrottler {
@@ -4323,7 +4323,7 @@ index 262e84dc..46b1d202 100644
           * only proceed if we're within safe limits. */
          if (wired_memory == 0 || wired_memory + bytes_to_be_wired <= safe_wired_limit) {
 diff --git a/intern/cycles/device/metal/kernel.h b/intern/cycles/device/metal/kernel.h
-index 5812c771..a84763fe 100644
+index 5812c771a..a84763fe1 100644
 --- a/intern/cycles/device/metal/kernel.h
 +++ b/intern/cycles/device/metal/kernel.h
 @@ -120,7 +120,7 @@ int num_incomplete_specialization_requests();
@@ -4336,7 +4336,7 @@ index 5812c771..a84763fe 100644
  bool is_benchmark_warmup();
  
 diff --git a/intern/cycles/device/metal/kernel.mm b/intern/cycles/device/metal/kernel.mm
-index 9ae58d2b..b88d7f62 100644
+index 1fd99ceae..eb9949c6a 100644
 --- a/intern/cycles/device/metal/kernel.mm
 +++ b/intern/cycles/device/metal/kernel.mm
 @@ -100,7 +100,7 @@ struct ShaderCache {
@@ -4417,7 +4417,7 @@ index 9ae58d2b..b88d7f62 100644
  {
    return get_shader_cache(device->mtlDevice)->get_best_pipeline(kernel, device);
 diff --git a/intern/cycles/kernel/device/metal/bvh.h b/intern/cycles/kernel/device/metal/bvh.h
-index 76bd5e12..3f675ad1 100644
+index 76bd5e12a..3f675ad11 100644
 --- a/intern/cycles/kernel/device/metal/bvh.h
 +++ b/intern/cycles/kernel/device/metal/bvh.h
 @@ -307,6 +307,16 @@ ccl_device_intersect bool scene_intersect_local(KernelGlobals kg,
@@ -4438,7 +4438,7 @@ index 76bd5e12..3f675ad1 100644
  
    metal::raytracing::ray r(ray->P, ray->D, ray->tmin, ray->tmax);
 diff --git a/intern/cycles/scene/geometry.cpp b/intern/cycles/scene/geometry.cpp
-index 5f5a06ad..90dec491 100644
+index 09d55ef1f..c02477f6a 100644
 --- a/intern/cycles/scene/geometry.cpp
 +++ b/intern/cycles/scene/geometry.cpp
 @@ -469,6 +469,10 @@ void GeometryManager::device_update_preprocess(Device *device, Scene *scene, Pro
@@ -4453,7 +4453,7 @@ index 5f5a06ad..90dec491 100644
      update_attribute_realloc_flags(device_update_flags, geom->attributes);
  
 diff --git a/intern/cycles/session/session.cpp b/intern/cycles/session/session.cpp
-index 26b4501d..4b6a9dd5 100644
+index 26b4501d8..4b6a9dd59 100644
 --- a/intern/cycles/session/session.cpp
 +++ b/intern/cycles/session/session.cpp
 @@ -126,6 +126,13 @@ void Session::start()
@@ -4480,7 +4480,7 @@ index 26b4501d..4b6a9dd5 100644
    /* Update buffers for new parameters. After scene update which influences the passes used. */
    bool have_tiles = true;
 diff --git a/intern/cycles/session/session.h b/intern/cycles/session/session.h
-index f86f1264..5e0ea75e 100644
+index f86f12646..5e0ea75e5 100644
 --- a/intern/cycles/session/session.h
 +++ b/intern/cycles/session/session.h
 @@ -134,6 +134,10 @@ class Session {
@@ -4495,7 +4495,7 @@ index f86f1264..5e0ea75e 100644
    void wait();
  
 diff --git a/intern/ghost/intern/GHOST_Context.cc b/intern/ghost/intern/GHOST_Context.cc
-index 9913f0b3..298cc0bf 100644
+index 9913f0b37..298cc0bf9 100644
 --- a/intern/ghost/intern/GHOST_Context.cc
 +++ b/intern/ghost/intern/GHOST_Context.cc
 @@ -13,7 +13,9 @@
@@ -4535,10 +4535,10 @@ index 9913f0b3..298cc0bf 100644
  
        case ERROR_PROFILE_DOES_NOT_MATCH_DEVICE:
 diff --git a/intern/ghost/intern/GHOST_ContextMTL.mm b/intern/ghost/intern/GHOST_ContextMTL.mm
-index 3a30c90a..9de5e8af 100644
+index 7540eace9..6a179ece1 100644
 --- a/intern/ghost/intern/GHOST_ContextMTL.mm
 +++ b/intern/ghost/intern/GHOST_ContextMTL.mm
-@@ -435,3 +435,8 @@ void GHOST_ContextMTL::metalSwapBuffers()
+@@ -436,3 +436,8 @@ void GHOST_ContextMTL::metalSwapBuffers()
                                drawable);
    }
  }
@@ -4548,7 +4548,7 @@ index 3a30c90a..9de5e8af 100644
 +  return new GHOST_ContextMTL(context_params, nullptr, nullptr);
 +}
 diff --git a/intern/ghost/intern/GHOST_SystemHeadless.hh b/intern/ghost/intern/GHOST_SystemHeadless.hh
-index 3ea67dc9..d4b75cc6 100644
+index 3ea67dc91..d4b75cc6a 100644
 --- a/intern/ghost/intern/GHOST_SystemHeadless.hh
 +++ b/intern/ghost/intern/GHOST_SystemHeadless.hh
 @@ -21,6 +21,11 @@
@@ -4582,7 +4582,7 @@ index 3ea67dc9..d4b75cc6 100644
          /* Unsupported backend. */
          return nullptr;
 diff --git a/intern/mantaflow/CMakeLists.txt b/intern/mantaflow/CMakeLists.txt
-index 89e940b2..f1949c7a 100644
+index 89e940b24..f1949c7a5 100644
 --- a/intern/mantaflow/CMakeLists.txt
 +++ b/intern/mantaflow/CMakeLists.txt
 @@ -23,37 +23,55 @@ set(INC
@@ -4667,7 +4667,7 @@ index 89e940b2..f1949c7a 100644
  
  blender_add_lib(bf_intern_mantaflow "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
 diff --git a/intern/mantaflow/extern/manta_fluid_API.h b/intern/mantaflow/extern/manta_fluid_API.h
-index f165c798..7445a33d 100644
+index f165c798e..7445a33d8 100644
 --- a/intern/mantaflow/extern/manta_fluid_API.h
 +++ b/intern/mantaflow/extern/manta_fluid_API.h
 @@ -54,12 +54,12 @@ bool manta_has_guiding(struct MANTA *fluid,
@@ -4688,7 +4688,7 @@ index f165c798..7445a33d 100644
  size_t manta_get_index(int x, int max_x, int y, int max_y, int z /* , int max_z */);
 diff --git a/intern/mantaflow/extern/manta_fluid_driver.h b/intern/mantaflow/extern/manta_fluid_driver.h
 new file mode 100644
-index 00000000..fc892d2c
+index 000000000..fc892d2c7
 --- /dev/null
 +++ b/intern/mantaflow/extern/manta_fluid_driver.h
 @@ -0,0 +1,170 @@
@@ -4864,7 +4864,7 @@ index 00000000..fc892d2c
 +#endif /* MANTA_FLUID_DRIVER_H */
 \ No newline at end of file
 diff --git a/intern/mantaflow/intern/MANTA_main.h b/intern/mantaflow/intern/MANTA_main.h
-index a70dd2df..a13803cd 100644
+index a70dd2dfb..a13803cdf 100644
 --- a/intern/mantaflow/intern/MANTA_main.h
 +++ b/intern/mantaflow/intern/MANTA_main.h
 @@ -19,6 +19,8 @@ using std::string;
@@ -4955,7 +4955,7 @@ index a70dd2df..a13803cd 100644
  }  // namespace blender
 diff --git a/intern/mantaflow/intern/MANTA_main_baku.cpp b/intern/mantaflow/intern/MANTA_main_baku.cpp
 new file mode 100644
-index 00000000..4cff48aa
+index 000000000..e48af2680
 --- /dev/null
 +++ b/intern/mantaflow/intern/MANTA_main_baku.cpp
 @@ -0,0 +1,1469 @@
@@ -6327,11 +6327,11 @@ index 00000000..4cff48aa
 +    STRNCPY(root_buf, "//");
 +  }
 +  /* Make the root absolute before any containment check. */
-+  BLI_path_abs_from_cwd(root_buf, sizeof(root_buf));
++  BLI_path_abs_from_cwd(MutableCStr(root_buf));
 +  BLI_path_make_safe(root_buf);
 +
 +  char directory[FILE_MAX];
-+  BLI_path_join(directory, sizeof(directory), root_buf, subdirectory.c_str());
++  BLI_path_join(MutableCStr(directory), root_buf, subdirectory.c_str());
 +  BLI_path_make_safe(directory);
 +
 +  std::error_code ec;
@@ -6422,15 +6422,15 @@ index 00000000..4cff48aa
 +  }
 +  char targetFile[FILE_MAX];
 +  string filename = fname + "_####" + extension;
-+  BLI_path_join(targetFile, sizeof(targetFile), path.c_str(), filename.c_str());
-+  BLI_path_frame(targetFile, sizeof(targetFile), framenr, 0);
++  BLI_path_join(MutableCStr(targetFile), path.c_str(), filename.c_str());
++  BLI_path_frame(MutableCStr(targetFile), framenr, 0);
 +  return targetFile;
 +}
 +
 +}  // namespace blender
 \ No newline at end of file
 diff --git a/intern/mantaflow/intern/manta_fluid_API.cpp b/intern/mantaflow/intern/manta_fluid_API.cpp
-index e6f3abf3..d807ead0 100644
+index e6f3abf3d..d807ead09 100644
 --- a/intern/mantaflow/intern/manta_fluid_API.cpp
 +++ b/intern/mantaflow/intern/manta_fluid_API.cpp
 @@ -6,15 +6,38 @@
@@ -6510,7 +6510,7 @@ index e6f3abf3..d807ead0 100644
  
  /* Fluid accessors */
 diff --git a/source/blender/asset_system/intern/disk_file_hash_service.cc b/source/blender/asset_system/intern/disk_file_hash_service.cc
-index 3807c939..c2a0233b 100644
+index 3807c9393..c2a0233b8 100644
 --- a/source/blender/asset_system/intern/disk_file_hash_service.cc
 +++ b/source/blender/asset_system/intern/disk_file_hash_service.cc
 @@ -100,7 +100,7 @@ _result = service.get_hash(Path(filepath), hash_algorithm)
@@ -6532,10 +6532,10 @@ index 3807c939..c2a0233b 100644
    CLOG_ERROR(&LOG,
               "Blender was built without Python support, cannot check hash for file [%s]",
 diff --git a/source/blender/blenkernel/BKE_bpath.hh b/source/blender/blenkernel/BKE_bpath.hh
-index 8f707265..f100c534 100644
+index 69434e8ee..1debaf66b 100644
 --- a/source/blender/blenkernel/BKE_bpath.hh
 +++ b/source/blender/blenkernel/BKE_bpath.hh
-@@ -60,6 +60,12 @@ enum eBPathForeachFlag {
+@@ -61,6 +61,12 @@ enum eBPathForeachFlag {
     * `ID::library_weak_reference`.
     */
    BKE_BPATH_TRAVERSE_SKIP_WEAK_REFERENCES = (1 << 5),
@@ -6548,7 +6548,7 @@ index 8f707265..f100c534 100644
  
    /**
     * Flags not affecting the generic BPath API. Those may be used by specific IDTypeInfo
-@@ -268,19 +274,22 @@ void BKE_bpath_relative_rebase(Main *bmain,
+@@ -263,19 +269,22 @@ void BKE_bpath_relative_rebase(Main *bmain,
                                 const char *basedir_src,
                                 const char *basedir_dst,
                                 ReportList *reports,
@@ -6575,10 +6575,10 @@ index 8f707265..f100c534 100644
  /**
   * Temp backup of paths from all IDs in given \a bmain.
 diff --git a/source/blender/blenkernel/BKE_global.hh b/source/blender/blenkernel/BKE_global.hh
-index e89b3cc3..77d3d3f6 100644
+index afafd55a9..667a666bf 100644
 --- a/source/blender/blenkernel/BKE_global.hh
 +++ b/source/blender/blenkernel/BKE_global.hh
-@@ -497,6 +497,20 @@ enum {
+@@ -495,6 +495,20 @@ enum {
  /** Defined in `blender.cc` */
  extern Global G;
  
@@ -6600,10 +6600,10 @@ index e89b3cc3..77d3d3f6 100644
   * Stupid macro to hide the few *valid* usages of `G.main` (from startup/exit code e.g.),
   * helps with cleanup task.
 diff --git a/source/blender/blenkernel/intern/appdir.cc b/source/blender/blenkernel/intern/appdir.cc
-index 423d58b3..8606bd8b 100644
+index 2f8bd459b..b054e54be 100644
 --- a/source/blender/blenkernel/intern/appdir.cc
 +++ b/source/blender/blenkernel/intern/appdir.cc
-@@ -919,7 +919,8 @@ static void where_am_i(char *program_filepath,
+@@ -883,7 +883,8 @@ static void where_am_i(MutableCStr program_filepath, const char *program_name)
    }
  #  endif
  
@@ -6611,13 +6611,13 @@ index 423d58b3..8606bd8b 100644
 +  /* Baku passes the loaded DLL path. The host (e.g. a Cargo test) may be elsewhere. */
 +#  if defined(_WIN32) && !defined(WITH_BAKU_LIB)
    {
-     wchar_t *fullname_16 = MEM_new_array_uninitialized<wchar_t>(program_filepath_maxncpy,
+     wchar_t *fullname_16 = MEM_new_array_uninitialized<wchar_t>(program_filepath.size(),
                                                                  "ProgramPath");
 diff --git a/source/blender/blenkernel/intern/bpath.cc b/source/blender/blenkernel/intern/bpath.cc
-index fe72aae7..14094d3e 100644
+index d2c43119c..0026c4a09 100644
 --- a/source/blender/blenkernel/intern/bpath.cc
 +++ b/source/blender/blenkernel/intern/bpath.cc
-@@ -113,7 +113,7 @@ void BKE_bpath_foreach_path_id(BPathForeachPathData *bpath_data, ID *id)
+@@ -111,7 +111,7 @@ void BKE_bpath_foreach_path_id(BPathForeachPathData *bpath_data, ID *id)
  
    id_type->foreach_path(id, bpath_data);
  
@@ -6626,7 +6626,7 @@ index fe72aae7..14094d3e 100644
      DEG_id_tag_update(id, ID_RECALC_SOURCE | ID_RECALC_SYNC_TO_EVAL);
    }
  }
-@@ -569,10 +569,12 @@ void BKE_bpath_relative_rebase(Main *bmain,
+@@ -559,10 +559,12 @@ void BKE_bpath_relative_rebase(Main *bmain,
                                 const char *basedir_src,
                                 const char *basedir_dst,
                                 ReportList *reports,
@@ -6641,7 +6641,7 @@ index fe72aae7..14094d3e 100644
  
    BLI_assert(basedir_src[0] != '\0');
    BLI_assert(basedir_dst[0] != '\0');
-@@ -682,10 +684,11 @@ static void bpath_absolute_relative_convert(Main *bmain,
+@@ -670,10 +672,11 @@ static void bpath_absolute_relative_convert(Main *bmain,
                                              const char *basedir,
                                              ReportList *reports,
                                              BPathForeachPathFunctionCallback callback_function,
@@ -6655,7 +6655,7 @@ index fe72aae7..14094d3e 100644
  
    BLI_assert(basedir[0] != '\0');
    if (basedir[0] == '\0') {
-@@ -711,19 +714,21 @@ static void bpath_absolute_relative_convert(Main *bmain,
+@@ -699,19 +702,21 @@ static void bpath_absolute_relative_convert(Main *bmain,
  void BKE_bpath_relative_convert(Main *bmain,
                                  const char *basedir,
                                  ReportList *reports,
@@ -6682,7 +6682,7 @@ index fe72aae7..14094d3e 100644
  
  /** \} */
 diff --git a/source/blender/blenkernel/intern/fcurve_driver.cc b/source/blender/blenkernel/intern/fcurve_driver.cc
-index dd6da0ba..a01de111 100644
+index ae0bdea2f..5e1ae4dd9 100644
 --- a/source/blender/blenkernel/intern/fcurve_driver.cc
 +++ b/source/blender/blenkernel/intern/fcurve_driver.cc
 @@ -1212,10 +1212,19 @@ static bool driver_try_evaluate_simple_expr(const AnimationEvalContext *anim_eva
@@ -6724,10 +6724,10 @@ index dd6da0ba..a01de111 100644
    }
  }
 diff --git a/source/blender/blenkernel/intern/fluid.cc b/source/blender/blenkernel/intern/fluid.cc
-index 09e8e72d..688b895b 100644
+index 47ad9cc92..175950687 100644
 --- a/source/blender/blenkernel/intern/fluid.cc
 +++ b/source/blender/blenkernel/intern/fluid.cc
-@@ -95,6 +95,15 @@ static void fluid_modifier_reset_ex(FluidModifierData *fmd, bool need_lock);
+@@ -96,6 +96,15 @@ static void fluid_modifier_reset_ex(FluidModifierData *fmd, bool need_lock);
  
  static CLG_LogRef LOG = {"physics.fluid"};
  
@@ -6743,7 +6743,7 @@ index 09e8e72d..688b895b 100644
  /* -------------------------------------------------------------------- */
  /** \name Fluid API
   * \{ */
-@@ -115,6 +124,11 @@ bool BKE_fluid_reallocate_fluid(FluidDomainSettings *fds, int res[3], int free_o
+@@ -116,6 +125,11 @@ bool BKE_fluid_reallocate_fluid(FluidDomainSettings *fds, int res[3], int free_o
    }
    else {
      fds->fluid = manta_init(res, fds->fmd);
@@ -6755,7 +6755,7 @@ index 09e8e72d..688b895b 100644
  
      fds->res_noise[0] = res[0] * fds->noise_scale;
      fds->res_noise[1] = res[1] * fds->noise_scale;
-@@ -138,8 +152,31 @@ void BKE_fluid_reallocate_copy_fluid(FluidDomainSettings *fds,
+@@ -139,8 +153,31 @@ void BKE_fluid_reallocate_copy_fluid(FluidDomainSettings *fds,
    int new_shift[3] = {0};
    sub_v3_v3v3_int(new_shift, n_shift, o_shift);
  
@@ -6788,7 +6788,7 @@ index 09e8e72d..688b895b 100644
  
    int o_total_cells = o_res[0] * o_res[1] * o_res[2];
    int n_total_cells = n_res[0] * n_res[1] * n_res[2];
-@@ -2149,9 +2186,42 @@ static void emit_from_mesh(
+@@ -2143,9 +2180,42 @@ static void emit_from_mesh(
  /** \name Fluid Step
   * \{ */
  
@@ -6832,7 +6832,7 @@ index 09e8e72d..688b895b 100644
    /* calculate domain shift for current frame */
    int new_shift[3] = {0};
    int total_shift[3];
-@@ -2334,17 +2404,34 @@ static void adaptive_domain_adjust(
+@@ -2328,17 +2398,34 @@ static void adaptive_domain_adjust(
      /* The new fluid object sizes its guiding grid from the domain resolution. */
      copy_v3_v3_int(fds->res, res);
  
@@ -6868,7 +6868,7 @@ index 09e8e72d..688b895b 100644
  }
  
  BLI_INLINE void apply_outflow_fields(int index,
-@@ -2762,7 +2849,8 @@ static void compute_flowsemission(Scene *scene,
+@@ -2756,7 +2843,8 @@ static void compute_flowsemission(Scene *scene,
  #  endif
  }
  
@@ -6878,7 +6878,7 @@ index 09e8e72d..688b895b 100644
                                 Scene *scene,
                                 Object *ob,
                                 FluidDomainSettings *fds,
-@@ -2801,7 +2889,15 @@ static void update_flowsfluids(Depsgraph *depsgraph,
+@@ -2795,7 +2883,15 @@ static void update_flowsfluids(Depsgraph *depsgraph,
  
    /* Adjust domain size if needed. Only do this once for every frame. */
    if (fds->type == FLUID_DOMAIN_TYPE_GAS && fds->flags & FLUID_DOMAIN_USE_ADAPTIVE_DOMAIN) {
@@ -6895,7 +6895,7 @@ index 09e8e72d..688b895b 100644
    }
  
    float *phi_in = manta_get_phi_in(fds->fluid);
-@@ -3031,6 +3127,7 @@ static void update_flowsfluids(Depsgraph *depsgraph,
+@@ -3025,6 +3121,7 @@ static void update_flowsfluids(Depsgraph *depsgraph,
    if (bb_maps) {
      MEM_delete(bb_maps);
    }
@@ -6903,7 +6903,7 @@ index 09e8e72d..688b895b 100644
  }
  
  struct UpdateEffectorsData {
-@@ -3474,15 +3571,31 @@ static int manta_step(
+@@ -3467,15 +3564,31 @@ static int manta_step(
  
    /* Loop as long as time_per_frame (sum of sub dt's) does not exceed actual frame-length. */
    while (time_per_frame + FLT_EPSILON < frame_length) {
@@ -6937,7 +6937,7 @@ index 09e8e72d..688b895b 100644
  
      /* If user requested stop, quit baking */
      if (G.is_break && !mode_replay) {
-@@ -3490,7 +3603,12 @@ static int manta_step(
+@@ -3483,7 +3596,12 @@ static int manta_step(
        break;
      }
  
@@ -6951,7 +6951,7 @@ index 09e8e72d..688b895b 100644
  
      /* Calculate obstacle geometry. */
      update_obstacles(depsgraph, scene, ob, fds, time_per_frame, frame_length, frame, dt);
-@@ -3504,7 +3622,12 @@ static int manta_step(
+@@ -3497,7 +3615,12 @@ static int manta_step(
      /* Only bake if the domain is bigger than one cell (important for adaptive domain). */
      if (fds->total_cells > 1) {
        update_effectors(depsgraph, scene, ob, fds, dt);
@@ -6965,7 +6965,7 @@ index 09e8e72d..688b895b 100644
      }
  
      /* Count for how long this while loop is running. */
-@@ -3529,7 +3652,8 @@ static int manta_step(
+@@ -3522,7 +3645,8 @@ static int manta_step(
    return result;
  }
  
@@ -6975,7 +6975,7 @@ index 09e8e72d..688b895b 100644
      Depsgraph *depsgraph, Scene *scene, Object *ob, FluidModifierData *fmd, int frame)
  {
    FluidDomainSettings *fds = fmd->domain;
-@@ -3538,7 +3662,13 @@ static void manta_guiding(
+@@ -3531,7 +3655,13 @@ static void manta_guiding(
    std::scoped_lock lock(object_update_lock);
  
    update_obstacles(depsgraph, scene, ob, fds, dt, dt, frame, dt);
@@ -6990,7 +6990,7 @@ index 09e8e72d..688b895b 100644
  }
  
  static void fluid_modifier_processFlow(FluidModifierData *fmd,
-@@ -3867,7 +3997,11 @@ static void fluid_modifier_processDomain(FluidModifierData *fmd,
+@@ -3860,7 +3990,11 @@ static void fluid_modifier_processDomain(FluidModifierData *fmd,
        /* The liquid mesh cache is read before the regular data-cache allocation. Ensure the Manta
         * instance matches the cached configuration here instead of reallocating all cache types. */
        if (has_config && manta_needs_realloc(fds->fluid, fmd)) {
@@ -7003,7 +7003,7 @@ index 09e8e72d..688b895b 100644
        }
  
        /* Only load the mesh at the resolution it was originally simulated at.
-@@ -3885,7 +4019,12 @@ static void fluid_modifier_processDomain(FluidModifierData *fmd,
+@@ -3878,7 +4012,12 @@ static void fluid_modifier_processDomain(FluidModifierData *fmd,
  
        /* The liquid particle cache is also read before the regular data-cache allocation. */
        if (has_config && manta_needs_realloc(fds->fluid, fmd)) {
@@ -7017,7 +7017,7 @@ index 09e8e72d..688b895b 100644
        }
  
        read_partial = !baking_data && !baking_particles && next_particles;
-@@ -3928,7 +4067,11 @@ static void fluid_modifier_processDomain(FluidModifierData *fmd,
+@@ -3921,7 +4060,11 @@ static void fluid_modifier_processDomain(FluidModifierData *fmd,
        if (with_smoke || with_liquid) {
          /* Read config and realloc fluid object if needed. */
          if (has_config && manta_needs_realloc(fds->fluid, fmd)) {
@@ -7030,7 +7030,7 @@ index 09e8e72d..688b895b 100644
          }
        }
  
-@@ -3973,7 +4116,11 @@ static void fluid_modifier_processDomain(FluidModifierData *fmd,
+@@ -3966,7 +4109,11 @@ static void fluid_modifier_processDomain(FluidModifierData *fmd,
    /* Trigger bake calls individually */
    if (bake_cache) {
      /* Ensure fresh variables at every animation step */
@@ -7043,7 +7043,7 @@ index 09e8e72d..688b895b 100644
  
      /* Export mantaflow python script on first frame (once only) and for any bake type */
      if (with_script && is_startframe) {
-@@ -3986,34 +4133,68 @@ static void fluid_modifier_processDomain(FluidModifierData *fmd,
+@@ -3979,34 +4126,68 @@ static void fluid_modifier_processDomain(FluidModifierData *fmd,
      }
  
      if (baking_guide && with_guide) {
@@ -7123,10 +7123,10 @@ index 09e8e72d..688b895b 100644
    fds->flags &= ~FLUID_DOMAIN_FILE_LOAD;
    fmd->time = scene_framenr;
 diff --git a/source/blender/blenkernel/intern/object.cc b/source/blender/blenkernel/intern/object.cc
-index 4a21291d..253f55f8 100644
+index eab9ce90b..cbfdde7d9 100644
 --- a/source/blender/blenkernel/intern/object.cc
 +++ b/source/blender/blenkernel/intern/object.cc
-@@ -5642,6 +5642,7 @@ void BKE_object_modifier_update_subframe(Depsgraph *depsgraph,
+@@ -5610,6 +5610,7 @@ void BKE_object_modifier_update_subframe(Depsgraph *depsgraph,
                                                                                        frame);
  
      ob->id.recalc |= ID_RECALC_ALL;
@@ -7135,7 +7135,7 @@ index 4a21291d..253f55f8 100644
        BKE_animsys_evaluate_animdata(
            &ob->id, ob->adt, &anim_eval_context, ADT_RECALC_ANIM, flush_to_original);
 diff --git a/source/blender/blenlib/BLI_subprocess.hh b/source/blender/blenlib/BLI_subprocess.hh
-index a322defa..97cb007c 100644
+index a322defac..97cb007c6 100644
 --- a/source/blender/blenlib/BLI_subprocess.hh
 +++ b/source/blender/blenlib/BLI_subprocess.hh
 @@ -15,7 +15,9 @@
@@ -7150,7 +7150,7 @@ index a322defa..97cb007c 100644
  #else
  #  define BLI_SUBPROCESS_SUPPORT 0
 diff --git a/source/blender/blenloader/BLO_writefile.hh b/source/blender/blenloader/BLO_writefile.hh
-index 0394610a..e4337815 100644
+index 0394610ac..e43378150 100644
 --- a/source/blender/blenloader/BLO_writefile.hh
 +++ b/source/blender/blenloader/BLO_writefile.hh
 @@ -9,6 +9,7 @@
@@ -7194,10 +7194,10 @@ index 0394610a..e4337815 100644
   * \return Success.
   */
 diff --git a/source/blender/blenloader/intern/readfile.cc b/source/blender/blenloader/intern/readfile.cc
-index 9c7d4f65..52cb1d4d 100644
+index 538706cc8..1bcbf95ab 100644
 --- a/source/blender/blenloader/intern/readfile.cc
 +++ b/source/blender/blenloader/intern/readfile.cc
-@@ -3697,7 +3697,11 @@ static BHead *read_libblock(FileData *fd,
+@@ -3916,7 +3916,11 @@ static BHead *read_libblock(FileData *fd,
      id_read_tags.is_link_placeholder = true;
  
      if (placeholder_set_indirect_extern) {
@@ -7211,10 +7211,10 @@ index 9c7d4f65..52cb1d4d 100644
        }
        else {
 diff --git a/source/blender/blenloader/intern/writefile.cc b/source/blender/blenloader/intern/writefile.cc
-index bca64a8b..9446fd91 100644
+index 17dde7236..077de36b8 100644
 --- a/source/blender/blenloader/intern/writefile.cc
 +++ b/source/blender/blenloader/intern/writefile.cc
-@@ -186,6 +186,8 @@ class WriteWrap {
+@@ -187,6 +187,8 @@ class WriteWrap {
  
    /** Buffer output (we only want when output isn't already buffered). */
    bool use_buf = true;
@@ -7223,7 +7223,7 @@ index bca64a8b..9446fd91 100644
  };
  
  class RawWriteWrap : public WriteWrap {
-@@ -220,6 +222,30 @@ bool RawWriteWrap::write(const void *buf, size_t buf_len)
+@@ -221,6 +223,30 @@ bool RawWriteWrap::write(const void *buf, size_t buf_len)
    return ::write(file_handle, buf, buf_len) == buf_len;
  }
  
@@ -7253,8 +7253,8 @@ index bca64a8b..9446fd91 100644
 +
  class ZstdWriteWrap : public WriteWrap {
    struct ZstdFrame {
-     const void *uncompressed_data = nullptr;
-@@ -1367,6 +1393,10 @@ static void write_id_placeholder(WriteData *wd, ID *id)
+     Array<std::byte, 0> uncompressed_data;
+@@ -1380,6 +1406,10 @@ static void write_id_placeholder(WriteData *wd, ID *id)
  
    /* Only copy required data for the placeholder ID. */
    BLO_Write_IDBuffer id_buffer{*id, wd->use_memfile, true};
@@ -7263,9 +7263,9 @@ index bca64a8b..9446fd91 100644
 +    id_buffer.get()->tag = id->tag & ID_TAG_INDIRECT;
 +  }
  
-   writestruct_at_address(wd, ID_LINK_PLACEHOLDER, ID, 1, id, &id_buffer, nullptr);
+   writestruct_at_address(wd, ID_LINK_PLACEHOLDER, ID, 1, id, id_buffer.get(), nullptr);
  
-@@ -1398,6 +1428,9 @@ static bool write_library_if_needed(WriteData *wd,
+@@ -1411,6 +1441,9 @@ static bool write_library_if_needed(WriteData *wd,
    else {
      for (ID *id : ids) {
        if (id->us == 0) {
@@ -7275,7 +7275,7 @@ index bca64a8b..9446fd91 100644
          continue;
        }
        if (id->tag & ID_TAG_EXTERN) {
-@@ -1805,12 +1838,14 @@ static bool write_file_handle(Main *mainvar,
+@@ -1816,12 +1849,14 @@ static bool write_file_handle(Main *mainvar,
                                MemFile *current,
                                const int write_flags,
                                const bool use_userdef,
@@ -7285,12 +7285,12 @@ index bca64a8b..9446fd91 100644
  {
    WriteData *wd;
  
-   wd = mywrite_begin(ww, compare, current);
+   wd = mywrite_begin(ww, compare, current, mainvar);
 +  wd->use_unused_linked_ids = use_unused_linked_ids;
    wd->debug_dst = debug_dst;
    wd->filepath = filepath;
-   BlendWriter writer = {wd};
-@@ -2084,25 +2119,30 @@ static bool BLO_write_file_impl(Main *mainvar,
+   BlendWriter writer(wd);
+@@ -2103,25 +2138,30 @@ static bool BLO_write_file_impl(Main *mainvar,
        if (use_save_as_copy) [[unlikely]] {
          path_list_backup = BKE_bpath_list_backup(mainvar, path_list_flag);
        }
@@ -7325,7 +7325,7 @@ index bca64a8b..9446fd91 100644
            break;
          case BLO_WRITE_PATH_REMAP_NONE:
            BLI_assert_unreachable(); /* Unreachable. */
-@@ -2123,12 +2163,22 @@ static bool BLO_write_file_impl(Main *mainvar,
+@@ -2142,12 +2182,22 @@ static bool BLO_write_file_impl(Main *mainvar,
  
    /* Actual file writing. */
    const bool err = write_file_handle(
@@ -7350,7 +7350,7 @@ index bca64a8b..9446fd91 100644
      BKE_bpath_list_free(path_list_backup);
    }
  
-@@ -2140,11 +2190,18 @@ static bool BLO_write_file_impl(Main *mainvar,
+@@ -2159,11 +2209,18 @@ static bool BLO_write_file_impl(Main *mainvar,
      else {
        BKE_report(reports, RPT_ERROR, "Failed to write blendfile");
      }
@@ -7370,7 +7370,7 @@ index bca64a8b..9446fd91 100644
    /* File save to temporary file was successful, now do reverse file history
     * (move `.blend1` -> `.blend2`, `.blend` -> `.blend1` .. etc). */
    if (use_save_versions) {
-@@ -2189,12 +2246,24 @@ bool BLO_write_file(Main *mainvar,
+@@ -2208,12 +2265,24 @@ bool BLO_write_file(Main *mainvar,
    return BLO_write_file_impl(mainvar, filepath, write_flags, params, reports, raw_wrap);
  }
  
@@ -7397,10 +7397,10 @@ index bca64a8b..9446fd91 100644
    return (err == 0);
  }
 diff --git a/source/blender/blenloader/intern/writefile.hh b/source/blender/blenloader/intern/writefile.hh
-index 7b547e14..d4a98d72 100644
+index 17699aab7..0356608e1 100644
 --- a/source/blender/blenloader/intern/writefile.hh
 +++ b/source/blender/blenloader/intern/writefile.hh
-@@ -133,6 +133,8 @@ struct WriteData {
+@@ -145,6 +145,8 @@ struct WriteData {
    MemFileWriteData mem;
    /** When true, write to #WriteData.current, could also call 'is_undo'. */
    bool use_memfile;
@@ -7410,7 +7410,7 @@ index 7b547e14..d4a98d72 100644
    /**
     * Wrap writing, so we can use ZSTD or
 diff --git a/source/blender/depsgraph/DEG_depsgraph.hh b/source/blender/depsgraph/DEG_depsgraph.hh
-index 8d2bb012..e9bcf97d 100644
+index 8d2bb012e..e9bcf97d7 100644
 --- a/source/blender/depsgraph/DEG_depsgraph.hh
 +++ b/source/blender/depsgraph/DEG_depsgraph.hh
 @@ -230,6 +230,9 @@ void DEG_editors_set_update_cb(DEG_EditorUpdateIDCb id_func, DEG_EditorUpdateSce
@@ -7424,10 +7424,10 @@ index 8d2bb012..e9bcf97d 100644
  
  bool DEG_is_active(const Depsgraph *depsgraph);
 diff --git a/source/blender/depsgraph/intern/builder/deg_builder_nodes.cc b/source/blender/depsgraph/intern/builder/deg_builder_nodes.cc
-index 3d24a5f3..b69ba721 100644
+index 69dbc6a9f..28ce9770c 100644
 --- a/source/blender/depsgraph/intern/builder/deg_builder_nodes.cc
 +++ b/source/blender/depsgraph/intern/builder/deg_builder_nodes.cc
-@@ -397,6 +397,7 @@ void DepsgraphNodeBuilder::begin_build()
+@@ -401,6 +401,7 @@ void DepsgraphNodeBuilder::begin_build()
      id_node->id_cow = nullptr;
    }
  
@@ -7436,10 +7436,10 @@ index 3d24a5f3..b69ba721 100644
      saved_entry_tags_.append_as(op_node);
    }
 diff --git a/source/blender/depsgraph/intern/builder/pipeline.cc b/source/blender/depsgraph/intern/builder/pipeline.cc
-index 94b31690..24e05461 100644
+index 7af587f89..0df081125 100644
 --- a/source/blender/depsgraph/intern/builder/pipeline.cc
 +++ b/source/blender/depsgraph/intern/builder/pipeline.cc
-@@ -169,6 +169,9 @@ void AbstractBuilderPipeline::build_step_finalize()
+@@ -179,6 +179,9 @@ void AbstractBuilderPipeline::build_step_finalize()
  #endif
    /* Relations are up to date. */
    deg_graph_->need_update_relations = false;
@@ -7450,7 +7450,7 @@ index 94b31690..24e05461 100644
  
  std::unique_ptr<DepsgraphNodeBuilder> AbstractBuilderPipeline::construct_node_builder()
 diff --git a/source/blender/depsgraph/intern/depsgraph.cc b/source/blender/depsgraph/intern/depsgraph.cc
-index 14e1e379..2f7eda48 100644
+index 9dbb3b684..a60912194 100644
 --- a/source/blender/depsgraph/intern/depsgraph.cc
 +++ b/source/blender/depsgraph/intern/depsgraph.cc
 @@ -13,6 +13,7 @@
@@ -7471,7 +7471,7 @@ index 14e1e379..2f7eda48 100644
        bmain(bmain),
        scene(scene),
        view_layer(view_layer),
-@@ -153,6 +157,16 @@ static void clear_id_nodes_conditional(Depsgraph::IDDepsNodes *id_nodes, const F
+@@ -155,6 +159,16 @@ static void clear_id_nodes_conditional(Depsgraph::IDDepsNodes *id_nodes, const F
  
  void Depsgraph::clear_id_nodes()
  {
@@ -7488,7 +7488,7 @@ index 14e1e379..2f7eda48 100644
    /* Free memory used by ID nodes. */
  
    /* Stupid workaround to ensure we free IDs in a proper order. */
-@@ -228,11 +242,89 @@ void Depsgraph::add_entry_tag(OperationNode *node)
+@@ -230,11 +244,89 @@ void Depsgraph::add_entry_tag(OperationNode *node)
    if (node == nullptr) {
      return;
    }
@@ -7583,7 +7583,7 @@ index 14e1e379..2f7eda48 100644
  }
  
  void Depsgraph::clear_all_nodes()
-@@ -337,7 +429,12 @@ bool DEG_is_active(const Depsgraph *depsgraph)
+@@ -341,7 +433,12 @@ bool DEG_is_active(const Depsgraph *depsgraph)
  void DEG_make_active(Depsgraph *depsgraph)
  {
    deg::Depsgraph *deg_graph = reinterpret_cast<deg::Depsgraph *>(depsgraph);
@@ -7598,7 +7598,7 @@ index 14e1e379..2f7eda48 100644
  }
  
 diff --git a/source/blender/depsgraph/intern/depsgraph.hh b/source/blender/depsgraph/intern/depsgraph.hh
-index ea752642..42168fb7 100644
+index 93ccb92d8..c2b5ae377 100644
 --- a/source/blender/depsgraph/intern/depsgraph.hh
 +++ b/source/blender/depsgraph/intern/depsgraph.hh
 @@ -14,6 +14,7 @@
@@ -7609,7 +7609,7 @@ index ea752642..42168fb7 100644
  #include <cstdlib>
  #include <functional>
  
-@@ -72,6 +73,27 @@ struct Depsgraph {
+@@ -74,6 +75,27 @@ struct Depsgraph {
  
    /* Tag a specific node as needing updates. */
    void add_entry_tag(OperationNode *node);
@@ -7637,7 +7637,7 @@ index ea752642..42168fb7 100644
  
    /* Clear storage used by all nodes. */
    void clear_all_nodes();
-@@ -127,6 +149,25 @@ struct Depsgraph {
+@@ -129,6 +151,25 @@ struct Depsgraph {
  
    /* Nodes which have been tagged as "directly modified". */
    Set<OperationNode *> entry_tags;
@@ -7663,7 +7663,7 @@ index ea752642..42168fb7 100644
  
    /* Convenience Data ................... */
  
-@@ -167,7 +208,7 @@ struct Depsgraph {
+@@ -177,7 +218,7 @@ struct Depsgraph {
  
    DepsgraphDebug debug;
  
@@ -7673,7 +7673,7 @@ index ea752642..42168fb7 100644
    /* Is set to truth for dependency graph which are used for post-processing (compositor and
     * sequencer).
 diff --git a/source/blender/depsgraph/intern/depsgraph_query.cc b/source/blender/depsgraph/intern/depsgraph_query.cc
-index 5737d9ac..02c0c058 100644
+index c4f1ddcc6..a911f6975 100644
 --- a/source/blender/depsgraph/intern/depsgraph_query.cc
 +++ b/source/blender/depsgraph/intern/depsgraph_query.cc
 @@ -348,7 +348,7 @@ bool DEG_is_fully_evaluated(const Depsgraph *depsgraph)
@@ -7686,10 +7686,10 @@ index 5737d9ac..02c0c058 100644
    }
    return true;
 diff --git a/source/blender/depsgraph/intern/depsgraph_tag.cc b/source/blender/depsgraph/intern/depsgraph_tag.cc
-index 5b44b155..db72f3b1 100644
+index 0a52f0462..86eeaa0fa 100644
 --- a/source/blender/depsgraph/intern/depsgraph_tag.cc
 +++ b/source/blender/depsgraph/intern/depsgraph_tag.cc
-@@ -710,6 +710,10 @@ void graph_id_tag_update(
+@@ -718,6 +718,10 @@ void graph_id_tag_update(
      if (debug_flags & G_DEBUG_DEPSGRAPH_TAG) {
        printf("ID tagged for update during dependency graph evaluation.\n");
      }
@@ -7700,7 +7700,7 @@ index 5b44b155..db72f3b1 100644
      return;
    }
    if (debug_flags & G_DEBUG_DEPSGRAPH_TAG) {
-@@ -760,6 +764,23 @@ void graph_id_tag_update(
+@@ -768,6 +772,23 @@ void graph_id_tag_update(
          bmain, graph, id, id_node, ID_RECALC_POINT_CACHE, update_source);
    }
    deg_graph_tag_parameters_if_needed(bmain, graph, id, id_node, flags, update_source);
@@ -7724,7 +7724,7 @@ index 5b44b155..db72f3b1 100644
  }
  
  }  // namespace deg
-@@ -902,6 +923,10 @@ void DEG_graph_id_type_tag(Depsgraph *depsgraph, short id_type)
+@@ -911,6 +932,10 @@ void DEG_graph_id_type_tag(Depsgraph *depsgraph, short id_type)
  void DEG_id_type_tag(Main *bmain, short id_type)
  {
    for (deg::Depsgraph *depsgraph : deg::get_all_registered_graphs(bmain)) {
@@ -7735,7 +7735,7 @@ index 5b44b155..db72f3b1 100644
      DEG_graph_id_type_tag(reinterpret_cast<Depsgraph *>(depsgraph), id_type);
    }
  }
-@@ -956,6 +981,14 @@ static void deg_graph_clear_id_recalc_flags(ID *id)
+@@ -965,6 +990,14 @@ static void deg_graph_clear_id_recalc_flags(ID *id)
    /* XXX And what about scene's master collection here? */
  }
  
@@ -7750,7 +7750,7 @@ index 5b44b155..db72f3b1 100644
  void DEG_ids_clear_recalc(Depsgraph *depsgraph, const bool backup)
  {
    deg::Depsgraph *deg_graph = reinterpret_cast<deg::Depsgraph *>(depsgraph);
-@@ -964,8 +997,7 @@ void DEG_ids_clear_recalc(Depsgraph *depsgraph, const bool backup)
+@@ -973,8 +1006,7 @@ void DEG_ids_clear_recalc(Depsgraph *depsgraph, const bool backup)
    if (!DEG_id_type_any_updated(depsgraph)) {
      return;
    }
@@ -7760,7 +7760,7 @@ index 5b44b155..db72f3b1 100644
      if (backup) {
        id_node->id_cow_recalc_backup |= id_node->id_cow->recalc;
      }
-@@ -981,7 +1013,20 @@ void DEG_ids_clear_recalc(Depsgraph *depsgraph, const bool backup)
+@@ -990,7 +1022,20 @@ void DEG_ids_clear_recalc(Depsgraph *depsgraph, const bool backup)
      if (deg_graph->is_active) {
        deg_graph_clear_id_recalc_flags(id_node->id_orig);
      }
@@ -7781,7 +7781,7 @@ index 5b44b155..db72f3b1 100644
  
    if (backup) {
      for (const int64_t i : IndexRange(INDEX_ID_MAX)) {
-@@ -998,8 +1043,13 @@ void DEG_ids_restore_recalc(Depsgraph *depsgraph)
+@@ -1007,8 +1052,13 @@ void DEG_ids_restore_recalc(Depsgraph *depsgraph)
    deg::Depsgraph *deg_graph = reinterpret_cast<deg::Depsgraph *>(depsgraph);
  
    for (deg::IDNode *id_node : deg_graph->id_nodes) {
@@ -7796,7 +7796,7 @@ index 5b44b155..db72f3b1 100644
  
    for (const int64_t i : IndexRange(INDEX_ID_MAX)) {
 diff --git a/source/blender/depsgraph/intern/eval/deg_eval.cc b/source/blender/depsgraph/intern/eval/deg_eval.cc
-index b007c9c7..9d40a5a7 100644
+index e9b54932c..5a3181476 100644
 --- a/source/blender/depsgraph/intern/eval/deg_eval.cc
 +++ b/source/blender/depsgraph/intern/eval/deg_eval.cc
 @@ -8,6 +8,7 @@
@@ -7807,7 +7807,7 @@ index b007c9c7..9d40a5a7 100644
  #include <atomic>
  #include <cstdint>
  
-@@ -83,6 +84,8 @@ struct DepsgraphEvalState {
+@@ -82,6 +83,8 @@ struct DepsgraphEvalState {
    EvaluationStage stage;
    bool need_update_pending_parents = true;
    bool need_single_thread_pass = false;
@@ -7816,7 +7816,7 @@ index b007c9c7..9d40a5a7 100644
  };
  
  void evaluate_node(const DepsgraphEvalState *state, OperationNode *operation_node)
-@@ -146,12 +149,8 @@ void calculate_pending_parents_for_node(const DepsgraphEvalState *state, Operati
+@@ -145,12 +148,8 @@ void calculate_pending_parents_for_node(const DepsgraphEvalState *state, Operati
    /* Update counters, applies for both visible and invisible IDs. */
    node->num_links_pending = 0;
    node->scheduled = false;
@@ -7831,7 +7831,7 @@ index b007c9c7..9d40a5a7 100644
      return;
    }
    for (Relation *rel : node->inlinks) {
-@@ -179,7 +178,7 @@ void calculate_pending_parents_if_needed(DepsgraphEvalState *state)
+@@ -178,7 +177,7 @@ void calculate_pending_parents_if_needed(DepsgraphEvalState *state)
      return;
    }
  
@@ -7840,7 +7840,7 @@ index b007c9c7..9d40a5a7 100644
      calculate_pending_parents_for_node(state, node);
    }
  
-@@ -278,13 +277,8 @@ void schedule_node(DepsgraphEvalState *state,
+@@ -277,13 +276,8 @@ void schedule_node(DepsgraphEvalState *state,
                     bool dec_parents,
                     const FunctionRef<void(OperationNode *node)> schedule_fn)
  {
@@ -7856,7 +7856,7 @@ index b007c9c7..9d40a5a7 100644
      return;
    }
    /* TODO(sergey): This is not strictly speaking safe to read
-@@ -324,7 +318,7 @@ void schedule_node(DepsgraphEvalState *state,
+@@ -322,7 +316,7 @@ void schedule_node(DepsgraphEvalState *state,
  void schedule_graph(DepsgraphEvalState *state,
                      const FunctionRef<void(OperationNode *node)> schedule_fn)
  {
@@ -7865,7 +7865,7 @@ index b007c9c7..9d40a5a7 100644
      schedule_node(state, node, false, schedule_fn);
    }
  }
-@@ -453,6 +447,28 @@ void deg_evaluate_on_refresh(Depsgraph *graph)
+@@ -451,6 +445,28 @@ void deg_evaluate_on_refresh(Depsgraph *graph)
    /* Prepare all nodes for evaluation. */
    initialize_execution(&state, graph);
  
@@ -7894,7 +7894,7 @@ index b007c9c7..9d40a5a7 100644
    /* Evaluation happens in several incremental steps:
     *
     * - Start with the copy-on-evaluation operations which never form dependency cycles. This will
-@@ -497,6 +513,26 @@ void deg_evaluate_on_refresh(Depsgraph *graph)
+@@ -495,6 +511,26 @@ void deg_evaluate_on_refresh(Depsgraph *graph)
  
    evaluate_graph_single_threaded_if_needed(&state);
  
@@ -7922,7 +7922,7 @@ index b007c9c7..9d40a5a7 100644
     * operation timing here, without aggregating anything to avoid any extra
     * synchronization. */
 diff --git a/source/blender/depsgraph/intern/eval/deg_eval_flush.cc b/source/blender/depsgraph/intern/eval/deg_eval_flush.cc
-index c58e952d..f0300ba6 100644
+index c58e952d7..f0300ba61 100644
 --- a/source/blender/depsgraph/intern/eval/deg_eval_flush.cc
 +++ b/source/blender/depsgraph/intern/eval/deg_eval_flush.cc
 @@ -16,6 +16,7 @@
@@ -8087,7 +8087,7 @@ index c58e952d..f0300ba6 100644
  
  void deg_graph_clear_tags(Depsgraph *graph)
 diff --git a/source/blender/depsgraph/intern/node/deg_node.cc b/source/blender/depsgraph/intern/node/deg_node.cc
-index e6ec0087..241b3444 100644
+index e6ec00879..241b3444b 100644
 --- a/source/blender/depsgraph/intern/node/deg_node.cc
 +++ b/source/blender/depsgraph/intern/node/deg_node.cc
 @@ -290,6 +290,7 @@ void Node::Stats::reset_current()
@@ -8099,7 +8099,7 @@ index e6ec0087..241b3444 100644
  
  Node::~Node() = default;
 diff --git a/source/blender/depsgraph/intern/node/deg_node_id.cc b/source/blender/depsgraph/intern/node/deg_node_id.cc
-index accb2e1b..b4542b37 100644
+index accb2e1b7..b4542b377 100644
 --- a/source/blender/depsgraph/intern/node/deg_node_id.cc
 +++ b/source/blender/depsgraph/intern/node/deg_node_id.cc
 @@ -52,6 +52,8 @@ void IDNode::init(const ID *id, const char * /*subdata*/)
@@ -8112,7 +8112,7 @@ index accb2e1b..b4542b37 100644
  
    visible_components_mask = 0;
 diff --git a/source/blender/depsgraph/intern/node/deg_node_id.hh b/source/blender/depsgraph/intern/node/deg_node_id.hh
-index c40b2202..35be2ef2 100644
+index c40b2202c..35be2ef29 100644
 --- a/source/blender/depsgraph/intern/node/deg_node_id.hh
 +++ b/source/blender/depsgraph/intern/node/deg_node_id.hh
 @@ -128,6 +128,9 @@ struct IDNode : public Node {
@@ -8126,10 +8126,10 @@ index c40b2202..35be2ef2 100644
    int id_cow_recalc_backup;
  
 diff --git a/source/blender/depsgraph/intern/node/deg_node_operation.cc b/source/blender/depsgraph/intern/node/deg_node_operation.cc
-index b71dbac9..89375615 100644
+index 66950bf05..e68d559ae 100644
 --- a/source/blender/depsgraph/intern/node/deg_node_operation.cc
 +++ b/source/blender/depsgraph/intern/node/deg_node_operation.cc
-@@ -213,7 +213,10 @@ const char *operationCodeAsString(OperationCode opcode)
+@@ -215,7 +215,10 @@ const char *operationCodeAsString(OperationCode opcode)
    return "UNKNOWN";
  }
  
@@ -8141,7 +8141,7 @@ index b71dbac9..89375615 100644
  
  std::string OperationNode::identifier() const
  {
-@@ -236,8 +239,6 @@ void OperationNode::tag_update(Depsgraph *graph, eUpdateSource source)
+@@ -238,8 +241,6 @@ void OperationNode::tag_update(Depsgraph *graph, eUpdateSource source)
     * Note that the node might already be tagged for an update due invisible state of the node
     * during previous dependency evaluation. Here the node gets re-tagged, so we need to give
     * the evaluated clues that evaluation needs to happen again. */
@@ -8150,7 +8150,7 @@ index b71dbac9..89375615 100644
    /* Enforce dynamic visibility code-path update.
     * This ensures visibility flags are consistently propagated throughout the dependency graph when
     * there is no animated visibility in the graph.
-@@ -261,6 +262,8 @@ void OperationNode::tag_update(Depsgraph *graph, eUpdateSource source)
+@@ -263,6 +264,8 @@ void OperationNode::tag_update(Depsgraph *graph, eUpdateSource source)
        flag |= DEPSOP_FLAG_USER_MODIFIED;
        break;
    }
@@ -8160,10 +8160,10 @@ index b71dbac9..89375615 100644
  
  void OperationNode::set_as_entry()
 diff --git a/source/blender/depsgraph/intern/node/deg_node_operation.hh b/source/blender/depsgraph/intern/node/deg_node_operation.hh
-index 59ab355c..98c974a2 100644
+index 01397ff6d..d273c92b7 100644
 --- a/source/blender/depsgraph/intern/node/deg_node_operation.hh
 +++ b/source/blender/depsgraph/intern/node/deg_node_operation.hh
-@@ -293,6 +293,9 @@ struct OperationNode : public Node {
+@@ -294,6 +294,9 @@ struct OperationNode : public Node {
    /* How many inlinks are we still waiting on before we can be evaluated. */
    uint32_t num_links_pending;
    bool scheduled;
@@ -8174,10 +8174,10 @@ index 59ab355c..98c974a2 100644
    /* Identifier for the operation being performed. */
    OperationCode opcode;
 diff --git a/source/blender/draw/DRW_engine.hh b/source/blender/draw/DRW_engine.hh
-index 4e8e2e38..591dfafd 100644
+index 0422ce28e..1e796b51c 100644
 --- a/source/blender/draw/DRW_engine.hh
 +++ b/source/blender/draw/DRW_engine.hh
-@@ -144,7 +144,8 @@ void DRW_lock_end();
+@@ -150,7 +150,8 @@ void DRW_lock_end();
  void DRW_submission_start();
  void DRW_submission_end();
  
@@ -8188,7 +8188,7 @@ index 4e8e2e38..591dfafd 100644
  /**
   * Binds the draw GPU context to the active thread.
 diff --git a/source/blender/draw/engines/eevee/eevee_instance.cc b/source/blender/draw/engines/eevee/eevee_instance.cc
-index bb009b7e..0ce3f71f 100644
+index abddd3e98..fb07c9368 100644
 --- a/source/blender/draw/engines/eevee/eevee_instance.cc
 +++ b/source/blender/draw/engines/eevee/eevee_instance.cc
 @@ -12,6 +12,7 @@
@@ -8238,7 +8238,7 @@ index bb009b7e..0ce3f71f 100644
    velocity.geometry_steps_fill();
  
    end_sync();
-@@ -692,9 +718,12 @@ void Instance::render_frame(RenderEngine *engine, RenderLayer *render_layer, con
+@@ -694,9 +720,12 @@ void Instance::render_frame(RenderEngine *engine, RenderLayer *render_layer, con
  
    DebugScope debug_scope(debug_scope_render_frame, "EEVEE.render_frame");
  
@@ -8253,10 +8253,10 @@ index bb009b7e..0ce3f71f 100644
      this->render_sample();
  
 diff --git a/source/blender/draw/engines/eevee/eevee_material.cc b/source/blender/draw/engines/eevee/eevee_material.cc
-index 6454b670..bc5bc6ff 100644
+index 01bc6bc02..07e1755ab 100644
 --- a/source/blender/draw/engines/eevee/eevee_material.cc
 +++ b/source/blender/draw/engines/eevee/eevee_material.cc
-@@ -294,11 +294,33 @@ Material &MaterialModule::material_sync(const ObjectHandle &ob_handle,
+@@ -308,11 +308,33 @@ Material &MaterialModule::material_sync(const ObjectHandle &ob_handle,
        mat.has_surface = GPU_material_has_surface_output(mat.shading.gpumat);
      }
      else {
@@ -8292,7 +8292,7 @@ index 6454b670..bc5bc6ff 100644
        if (hide_on_camera) {
          /* Only null the sub_pass.
           * `mat.shading.gpumat` is always needed for using the GPU_material API. */
-@@ -307,15 +329,17 @@ Material &MaterialModule::material_sync(const ObjectHandle &ob_handle,
+@@ -321,15 +343,17 @@ Material &MaterialModule::material_sync(const ObjectHandle &ob_handle,
  
        if (inst_.needs_lightprobe_sphere_passes() && !(ob->visibility_flag & OB_HIDE_PROBE_CUBEMAP))
        {
@@ -8312,7 +8312,7 @@ index 6454b670..bc5bc6ff 100644
          mat.planar_probe_shading = material_pass_get(
              ob, blender_mat, MAT_PIPE_DEFERRED, geometry_type, MAT_PROBE_PLANAR);
        }
-@@ -331,7 +355,23 @@ Material &MaterialModule::material_sync(const ObjectHandle &ob_handle,
+@@ -345,7 +369,23 @@ Material &MaterialModule::material_sync(const ObjectHandle &ob_handle,
      }
  
      if (!(ob->visibility_flag & OB_HIDE_SHADOW)) {
@@ -8336,9 +8336,9 @@ index 6454b670..bc5bc6ff 100644
 +      mat.shadow = material_pass_get(ob, shadow_mat, MAT_PIPE_SHADOW, geometry_type);
      }
  
-     mat.is_alpha_blend_transparent = use_forward_pipeline &&
+     const bool is_transparent = GPU_material_flag_get(mat.shading.gpumat,
 diff --git a/source/blender/draw/intern/draw_gpu_context.cc b/source/blender/draw/intern/draw_gpu_context.cc
-index cb8e2a69..d5f88ad4 100644
+index cb8e2a697..d5f88ad4b 100644
 --- a/source/blender/draw/intern/draw_gpu_context.cc
 +++ b/source/blender/draw/intern/draw_gpu_context.cc
 @@ -95,17 +95,24 @@ class ContextShared {
@@ -8398,7 +8398,7 @@ index cb8e2a69..d5f88ad4 100644
  
  void DRW_gpu_context_destroy()
 diff --git a/source/blender/editors/interface/interface_handlers.cc b/source/blender/editors/interface/interface_handlers.cc
-index 648850e0..591dedb8 100644
+index 6040f3c79..37a51ebde 100644
 --- a/source/blender/editors/interface/interface_handlers.cc
 +++ b/source/blender/editors/interface/interface_handlers.cc
 @@ -3742,6 +3742,18 @@ static std::optional<StringRef> button_edit_unit_hint_get_from_prop_subtype(
@@ -8439,10 +8439,10 @@ index 648850e0..591dedb8 100644
        return;
      }
 diff --git a/source/blender/editors/physics/physics_fluid.cc b/source/blender/editors/physics/physics_fluid.cc
-index 905531da..885d6c5e 100644
+index 18460e98a..c2cc89bcd 100644
 --- a/source/blender/editors/physics/physics_fluid.cc
 +++ b/source/blender/editors/physics/physics_fluid.cc
-@@ -284,6 +284,9 @@ static void fluid_bake_sequence(FluidJob *job)
+@@ -283,6 +283,9 @@ static void fluid_bake_sequence(FluidJob *job)
    is_first_frame = ((*pause_frame) == 0);
    frame = is_first_frame ? fds->cache_frame_start : (*pause_frame);
  
@@ -8452,7 +8452,7 @@ index 905531da..885d6c5e 100644
    /* Save orig frame and update scene frame. */
    orig_frame = scene->r.cfra;
    scene->r.cfra = frame;
-@@ -319,6 +322,13 @@ static void fluid_bake_sequence(FluidJob *job)
+@@ -318,6 +321,13 @@ static void fluid_bake_sequence(FluidJob *job)
        job->success = 0;
        return;
      }
@@ -8466,7 +8466,7 @@ index 905531da..885d6c5e 100644
    }
  
    /* Restore frame position that we were on before bake. */
-@@ -330,30 +340,44 @@ static void fluid_bake_endjob(void *customdata)
+@@ -329,30 +339,44 @@ static void fluid_bake_endjob(void *customdata)
    FluidJob *job = static_cast<FluidJob *>(customdata);
    FluidDomainSettings *fds = job->fmd->domain;
  
@@ -8522,10 +8522,10 @@ index 905531da..885d6c5e 100644
    DEG_id_tag_update(&job->ob->id, ID_RECALC_GEOMETRY);
  
 diff --git a/source/blender/editors/screen/screen_ops.cc b/source/blender/editors/screen/screen_ops.cc
-index e2e85e2b..0d0a6cad 100644
+index 86ae70a44..ec789ac5c 100644
 --- a/source/blender/editors/screen/screen_ops.cc
 +++ b/source/blender/editors/screen/screen_ops.cc
-@@ -8122,6 +8122,9 @@ static void keymap_modal_set(wmKeyConfig *keyconf)
+@@ -8163,6 +8163,9 @@ static void keymap_modal_set(wmKeyConfig *keyconf)
    WM_modalkeymap_assign(keymap, "SCREEN_OT_area_move");
  }
  
@@ -8535,7 +8535,7 @@ index e2e85e2b..0d0a6cad 100644
  static bool blend_file_drop_poll(bContext * /*C*/, wmDrag *drag, const wmEvent * /*event*/)
  {
    if (drag->type == WM_DRAG_PATH) {
-@@ -8138,6 +8141,7 @@ static void blend_file_drop_copy(bContext * /*C*/, wmDrag *drag, wmDropBox *drop
+@@ -8179,6 +8182,7 @@ static void blend_file_drop_copy(bContext * /*C*/, wmDrag *drag, wmDropBox *drop
    /* copy drag path to properties */
    RNA_string_set(drop->ptr, "filepath", WM_drag_get_single_path(drag));
  }
@@ -8543,7 +8543,7 @@ index e2e85e2b..0d0a6cad 100644
  
  static bool screen_drop_scene_poll(bContext *C, wmDrag *drag, const wmEvent * /*event*/)
  {
-@@ -8193,8 +8197,10 @@ void ED_keymap_screen(wmKeyConfig *keyconf)
+@@ -8234,8 +8238,10 @@ void ED_keymap_screen(wmKeyConfig *keyconf)
  
    /* dropbox for entire window */
    ListBaseT<wmDropBox> *lb = WM_dropboxmap_find("Window", SPACE_EMPTY, RGN_TYPE_WINDOW);
@@ -8555,19 +8555,19 @@ index e2e85e2b..0d0a6cad 100644
        lb, "UI_OT_drop_color", ui::drop_color_poll, ui::drop_color_copy, nullptr, nullptr);
    WM_dropbox_add(lb,
 diff --git a/source/blender/editors/space_script/script_edit.cc b/source/blender/editors/space_script/script_edit.cc
-index 1dbf0344..edab4513 100644
+index 13faae64c..f8dc70988 100644
 --- a/source/blender/editors/space_script/script_edit.cc
 +++ b/source/blender/editors/space_script/script_edit.cc
-@@ -67,6 +67,8 @@ void SCRIPT_OT_python_file_run(wmOperatorType *ot)
- 
-   prop = RNA_def_string_file_path(ot->srna, "filepath", nullptr, FILE_MAX, "Path", "");
-   RNA_def_property_translation_context(prop, BLT_I18NCONTEXT_EDITOR_FILEBROWSER);
+@@ -69,6 +69,8 @@ void SCRIPT_OT_python_file_run(wmOperatorType *ot)
+       .label("Path")
+       .maxlength(FILE_MAX)
+       .translation_context(BLT_I18NCONTEXT_EDITOR_FILEBROWSER);
 +
 +  ot->flag |= OPTYPE_RUNS_PYTHON;
  }
  
  #ifdef WITH_PYTHON
-@@ -145,6 +147,8 @@ void SCRIPT_OT_reload(wmOperatorType *ot)
+@@ -147,6 +149,8 @@ void SCRIPT_OT_reload(wmOperatorType *ot)
  
    /* API callbacks. */
    ot->exec = script_reload_exec;
@@ -8577,10 +8577,10 @@ index 1dbf0344..edab4513 100644
  
  }  // namespace blender
 diff --git a/source/blender/editors/space_text/text_ops.cc b/source/blender/editors/space_text/text_ops.cc
-index 7cac6d44..3245c454 100644
+index c3da070fd..9db39f691 100644
 --- a/source/blender/editors/space_text/text_ops.cc
 +++ b/source/blender/editors/space_text/text_ops.cc
-@@ -957,6 +957,8 @@ void TEXT_OT_run_script(wmOperatorType *ot)
+@@ -960,6 +960,8 @@ void TEXT_OT_run_script(wmOperatorType *ot)
  
    /* Flags. */
    ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
@@ -8590,7 +8590,7 @@ index 7cac6d44..3245c454 100644
  
  /** \} */
 diff --git a/source/blender/freestyle/CMakeLists.txt b/source/blender/freestyle/CMakeLists.txt
-index cefa1b1f..eeff2aba 100644
+index cefa1b1f6..eeff2aba9 100644
 --- a/source/blender/freestyle/CMakeLists.txt
 +++ b/source/blender/freestyle/CMakeLists.txt
 @@ -50,312 +50,6 @@ set(SRC
@@ -9274,7 +9274,7 @@ index cefa1b1f..eeff2aba 100644
  
  if(WITH_PYTHON_MODULE)
 diff --git a/source/blender/freestyle/FRS_freestyle.h b/source/blender/freestyle/FRS_freestyle.h
-index 9c0f7da6..bc83e2de 100644
+index 9c0f7da6a..bc83e2ded 100644
 --- a/source/blender/freestyle/FRS_freestyle.h
 +++ b/source/blender/freestyle/FRS_freestyle.h
 @@ -51,6 +51,23 @@ void FRS_delete_active_lineset(struct FreestyleConfig *config);
@@ -9302,7 +9302,7 @@ index 9c0f7da6..bc83e2de 100644
  struct Material *FRS_create_stroke_material(struct Main *bmain,
                                              struct FreestyleLineStyle *linestyle);
 diff --git a/source/blender/freestyle/FRS_precomp.h b/source/blender/freestyle/FRS_precomp.h
-index 23b65fcf..06bb25bb 100644
+index 23b65fcf0..06bb25bb1 100644
 --- a/source/blender/freestyle/FRS_precomp.h
 +++ b/source/blender/freestyle/FRS_precomp.h
 @@ -8,7 +8,9 @@
@@ -9330,7 +9330,7 @@ index 23b65fcf..06bb25bb 100644
  #include "intern/python/Director.h"
 +#endif
 diff --git a/source/blender/freestyle/intern/application/Controller.cpp b/source/blender/freestyle/intern/application/Controller.cpp
-index 99f4226a..2db848c1 100644
+index 99f4226a3..2db848c12 100644
 --- a/source/blender/freestyle/intern/application/Controller.cpp
 +++ b/source/blender/freestyle/intern/application/Controller.cpp
 @@ -7,9 +7,11 @@
@@ -9418,7 +9418,7 @@ index 99f4226a..2db848c1 100644
  void Controller::AddStyleModule(const char * /*iFileName*/)
  {
 diff --git a/source/blender/freestyle/intern/application/Controller.h b/source/blender/freestyle/intern/application/Controller.h
-index 99c1299f..7b31af1a 100644
+index 99c1299f5..7b31af1ae 100644
 --- a/source/blender/freestyle/intern/application/Controller.h
 +++ b/source/blender/freestyle/intern/application/Controller.h
 @@ -66,6 +66,13 @@ class Controller {
@@ -9436,7 +9436,7 @@ index 99c1299f..7b31af1a 100644
    void RemoveStyleModule(uint index);
    void ReloadStyleModule(uint index, const char *iFileName);
 diff --git a/source/blender/freestyle/intern/blender_interface/BlenderStyleModule.h b/source/blender/freestyle/intern/blender_interface/BlenderStyleModule.h
-index 1aaff886..8c827686 100644
+index 1aaff886b..8c827686c 100644
 --- a/source/blender/freestyle/intern/blender_interface/BlenderStyleModule.h
 +++ b/source/blender/freestyle/intern/blender_interface/BlenderStyleModule.h
 @@ -9,7 +9,14 @@
@@ -9546,7 +9546,7 @@ index 1aaff886..8c827686 100644
 +} /* namespace Freestyle */
 \ No newline at end of file
 diff --git a/source/blender/freestyle/intern/blender_interface/FRS_freestyle.cpp b/source/blender/freestyle/intern/blender_interface/FRS_freestyle.cpp
-index 0d229109..c95d9f75 100644
+index 0d229109a..c95d9f75b 100644
 --- a/source/blender/freestyle/intern/blender_interface/FRS_freestyle.cpp
 +++ b/source/blender/freestyle/intern/blender_interface/FRS_freestyle.cpp
 @@ -40,7 +40,9 @@
@@ -9676,7 +9676,7 @@ index 0d229109..c95d9f75 100644
        if (strokeCount > 0) {
          freestyle_render = controller->RenderStrokes(re, true);
 diff --git a/source/blender/freestyle/intern/image/ImagePyramid.cpp b/source/blender/freestyle/intern/image/ImagePyramid.cpp
-index d91c4fa8..f62369eb 100644
+index d91c4fa8b..f62369ebb 100644
 --- a/source/blender/freestyle/intern/image/ImagePyramid.cpp
 +++ b/source/blender/freestyle/intern/image/ImagePyramid.cpp
 @@ -7,7 +7,9 @@
@@ -9743,7 +9743,7 @@ index d91c4fa8..f62369eb 100644
  
  GaussianPyramid::GaussianPyramid(const GrayImage &level0, uint nbLevels, float iSigma)
 diff --git a/source/blender/freestyle/intern/stroke/ChainingIterators.cpp b/source/blender/freestyle/intern/stroke/ChainingIterators.cpp
-index 9f53d504..a577880d 100644
+index 9f53d5040..a577880de 100644
 --- a/source/blender/freestyle/intern/stroke/ChainingIterators.cpp
 +++ b/source/blender/freestyle/intern/stroke/ChainingIterators.cpp
 @@ -7,7 +7,9 @@
@@ -9780,7 +9780,7 @@ index 9f53d504..a577880d 100644
  
  int ChainingIterator::increment()
 diff --git a/source/blender/freestyle/intern/stroke/ContextFunctions.cpp b/source/blender/freestyle/intern/stroke/ContextFunctions.cpp
-index 080299f5..6e5d4096 100644
+index 080299f58..6e5d40961 100644
 --- a/source/blender/freestyle/intern/stroke/ContextFunctions.cpp
 +++ b/source/blender/freestyle/intern/stroke/ContextFunctions.cpp
 @@ -8,6 +8,8 @@
@@ -9819,7 +9819,7 @@ index 080299f5..6e5d4096 100644
  
  FEdge *GetSelectedFEdgeCF()
 diff --git a/source/blender/freestyle/intern/stroke/Operators.cpp b/source/blender/freestyle/intern/stroke/Operators.cpp
-index 1606af54..e1b6ad27 100644
+index 1606af54c..e1b6ad27e 100644
 --- a/source/blender/freestyle/intern/stroke/Operators.cpp
 +++ b/source/blender/freestyle/intern/stroke/Operators.cpp
 @@ -1040,42 +1040,86 @@ int Operators::recursiveSplit(UnaryFunction0D<double> &func,
@@ -9961,7 +9961,7 @@ index 1606af54..e1b6ad27 100644
    }
  }
 diff --git a/source/blender/freestyle/intern/stroke/Operators.h b/source/blender/freestyle/intern/stroke/Operators.h
-index b3126094..8e317a21 100644
+index b31260945..8e317a213 100644
 --- a/source/blender/freestyle/intern/stroke/Operators.h
 +++ b/source/blender/freestyle/intern/stroke/Operators.h
 @@ -257,8 +257,12 @@ class Operators {
@@ -9978,7 +9978,7 @@ index b3126094..8e317a21 100644
    Operators() {}
  
 diff --git a/source/blender/freestyle/intern/stroke/Predicates0D.cpp b/source/blender/freestyle/intern/stroke/Predicates0D.cpp
-index 9f28b406..6fbe5def 100644
+index 9f28b406e..6fbe5def5 100644
 --- a/source/blender/freestyle/intern/stroke/Predicates0D.cpp
 +++ b/source/blender/freestyle/intern/stroke/Predicates0D.cpp
 @@ -8,18 +8,31 @@
@@ -10015,7 +10015,7 @@ index 9f28b406..6fbe5def 100644
  
  } /* namespace Freestyle */
 diff --git a/source/blender/freestyle/intern/stroke/Predicates1D.cpp b/source/blender/freestyle/intern/stroke/Predicates1D.cpp
-index d94952d0..96a8e22a 100644
+index d94952d04..96a8e22a4 100644
 --- a/source/blender/freestyle/intern/stroke/Predicates1D.cpp
 +++ b/source/blender/freestyle/intern/stroke/Predicates1D.cpp
 @@ -8,18 +8,31 @@
@@ -10052,7 +10052,7 @@ index d94952d0..96a8e22a 100644
  
  } /* namespace Freestyle */
 diff --git a/source/blender/freestyle/intern/stroke/Stroke.cpp b/source/blender/freestyle/intern/stroke/Stroke.cpp
-index 47c0cfb7..9fabf071 100644
+index 47c0cfb78..9fabf0710 100644
 --- a/source/blender/freestyle/intern/stroke/Stroke.cpp
 +++ b/source/blender/freestyle/intern/stroke/Stroke.cpp
 @@ -7,6 +7,9 @@
@@ -10190,7 +10190,7 @@ index 47c0cfb7..9fabf071 100644
    _Vertices = newVertices;
    newVertices.clear();
 diff --git a/source/blender/freestyle/intern/stroke/StrokeShader.cpp b/source/blender/freestyle/intern/stroke/StrokeShader.cpp
-index d9cb028e..e98f75c0 100644
+index d9cb028ec..e98f75c0a 100644
 --- a/source/blender/freestyle/intern/stroke/StrokeShader.cpp
 +++ b/source/blender/freestyle/intern/stroke/StrokeShader.cpp
 @@ -8,13 +8,20 @@
@@ -10216,7 +10216,7 @@ index d9cb028e..e98f75c0 100644
  
  } /* namespace Freestyle */
 diff --git a/source/blender/freestyle/intern/stroke/StyleModule.h b/source/blender/freestyle/intern/stroke/StyleModule.h
-index f6e898c7..bafdebf2 100644
+index f6e898c75..bafdebf23 100644
 --- a/source/blender/freestyle/intern/stroke/StyleModule.h
 +++ b/source/blender/freestyle/intern/stroke/StyleModule.h
 @@ -51,6 +51,10 @@ class StyleModule {
@@ -10263,7 +10263,7 @@ index f6e898c7..bafdebf2 100644
      return sl;
    }
 diff --git a/source/blender/freestyle/intern/view_map/Functions0D.h b/source/blender/freestyle/intern/view_map/Functions0D.h
-index 72b8ed03..299a0010 100644
+index 72b8ed034..299a0010e 100644
 --- a/source/blender/freestyle/intern/view_map/Functions0D.h
 +++ b/source/blender/freestyle/intern/view_map/Functions0D.h
 @@ -16,7 +16,9 @@
@@ -10291,7 +10291,7 @@ index 72b8ed03..299a0010 100644
  
    MEM_CXX_CLASS_ALLOC_FUNCS("Freestyle:UnaryFunction0D")
 diff --git a/source/blender/freestyle/intern/view_map/Functions1D.h b/source/blender/freestyle/intern/view_map/Functions1D.h
-index 3909b434..58b36811 100644
+index 3909b4340..58b36811b 100644
 --- a/source/blender/freestyle/intern/view_map/Functions1D.h
 +++ b/source/blender/freestyle/intern/view_map/Functions1D.h
 @@ -17,7 +17,9 @@
@@ -10332,7 +10332,7 @@ index 3909b434..58b36811 100644
  
    void setIntegrationType(IntegrationType integration)
 diff --git a/source/blender/freestyle/intern/view_map/Interface0D.cpp b/source/blender/freestyle/intern/view_map/Interface0D.cpp
-index b1b146c4..4c37b91e 100644
+index b1b146c44..4c37b91ee 100644
 --- a/source/blender/freestyle/intern/view_map/Interface0D.cpp
 +++ b/source/blender/freestyle/intern/view_map/Interface0D.cpp
 @@ -6,9 +6,15 @@
@@ -10352,7 +10352,7 @@ index b1b146c4..4c37b91e 100644
  #include "Interface0D.h"
  
 diff --git a/source/blender/freestyle/intern/view_map/Interface1D.cpp b/source/blender/freestyle/intern/view_map/Interface1D.cpp
-index ade34dee..c58d6ba6 100644
+index ade34deef..c58d6ba69 100644
 --- a/source/blender/freestyle/intern/view_map/Interface1D.cpp
 +++ b/source/blender/freestyle/intern/view_map/Interface1D.cpp
 @@ -6,9 +6,15 @@
@@ -10372,7 +10372,7 @@ index ade34dee..c58d6ba6 100644
  #include "Interface1D.h"
  
 diff --git a/source/blender/freestyle/intern/view_map/SteerableViewMap.cpp b/source/blender/freestyle/intern/view_map/SteerableViewMap.cpp
-index a32d9d17..77f09038 100644
+index a32d9d170..77f09038b 100644
 --- a/source/blender/freestyle/intern/view_map/SteerableViewMap.cpp
 +++ b/source/blender/freestyle/intern/view_map/SteerableViewMap.cpp
 @@ -8,6 +8,8 @@
@@ -10477,7 +10477,7 @@ index a32d9d17..77f09038 100644
    return 0;
  }
 diff --git a/source/blender/freestyle/intern/view_map/SteerableViewMap.h b/source/blender/freestyle/intern/view_map/SteerableViewMap.h
-index 10d9dc37..89de813a 100644
+index 10d9dc37f..89de813ac 100644
 --- a/source/blender/freestyle/intern/view_map/SteerableViewMap.h
 +++ b/source/blender/freestyle/intern/view_map/SteerableViewMap.h
 @@ -119,6 +119,12 @@ class SteerableViewMap {
@@ -10494,10 +10494,10 @@ index 10d9dc37..89de813a 100644
    uint getNumberOfPyramidLevels() const;
  
 diff --git a/source/blender/gpu/GPU_material.hh b/source/blender/gpu/GPU_material.hh
-index 45088ee4..e4af42ac 100644
+index dffaa83e4..fd242c66a 100644
 --- a/source/blender/gpu/GPU_material.hh
 +++ b/source/blender/gpu/GPU_material.hh
-@@ -169,6 +169,8 @@ void GPU_material_free_single(GPUMaterial *material);
+@@ -173,6 +173,8 @@ void GPU_material_free_single(GPUMaterial *material);
  void GPU_material_free(ListBaseT<LinkData> *gpumaterial);
  
  void GPU_materials_free(Main *bmain);
@@ -10507,7 +10507,7 @@ index 45088ee4..e4af42ac 100644
  GPUPass *GPU_material_get_pass(GPUMaterial *material);
  /** Return the most optimal shader configuration for the given material. */
 diff --git a/source/blender/gpu/intern/gpu_material.cc b/source/blender/gpu/intern/gpu_material.cc
-index 24488c3a..50373b65 100644
+index 43e960026..32b726fbb 100644
 --- a/source/blender/gpu/intern/gpu_material.cc
 +++ b/source/blender/gpu/intern/gpu_material.cc
 @@ -18,6 +18,8 @@
@@ -10519,7 +10519,7 @@ index 24488c3a..50373b65 100644
  #include "BLI_math_vector_c.hh"
  #include "BLI_string.hh"
  #include "BLI_time.hh"
-@@ -129,6 +131,80 @@ struct GPUMaterial {
+@@ -127,6 +129,80 @@ struct GPUMaterial {
    }
  };
  
@@ -10600,7 +10600,7 @@ index 24488c3a..50373b65 100644
  /* Public API */
  
  GPUMaterialFromNodeTreeResult GPU_material_from_nodetree(
-@@ -155,30 +231,52 @@ GPUMaterialFromNodeTreeResult GPU_material_from_nodetree(
+@@ -153,30 +229,52 @@ GPUMaterialFromNodeTreeResult GPU_material_from_nodetree(
    }
  
    GPUMaterialFromNodeTreeResult result;
@@ -10673,7 +10673,7 @@ index 24488c3a..50373b65 100644
    gpu_material_ramp_texture_build(mat);
    gpu_material_sky_texture_build(mat);
  
-@@ -186,11 +284,6 @@ GPUMaterialFromNodeTreeResult GPU_material_from_nodetree(
+@@ -184,11 +282,6 @@ GPUMaterialFromNodeTreeResult GPU_material_from_nodetree(
    if (GPUPass *default_pass = pass_replacement_cb ? pass_replacement_cb(thunk, mat) : nullptr) {
      mat->pass = default_pass;
      GPU_pass_acquire(mat->pass);
@@ -10686,7 +10686,7 @@ index 24488c3a..50373b65 100644
    }
    else {
 diff --git a/source/blender/gpu/vulkan/vk_pipeline_pool.cc b/source/blender/gpu/vulkan/vk_pipeline_pool.cc
-index 59a92c21..12d4441a 100644
+index 34f176f24..368f990ce 100644
 --- a/source/blender/gpu/vulkan/vk_pipeline_pool.cc
 +++ b/source/blender/gpu/vulkan/vk_pipeline_pool.cc
 @@ -6,6 +6,7 @@
@@ -10697,35 +10697,27 @@ index 59a92c21..12d4441a 100644
  #include <sstream>
  
  #include "BKE_appdir.hh"
-@@ -55,7 +56,12 @@ VkPipeline VKPipelinePool::get_or_create_compute_pipeline(const VKComputeInfo &c
-   bool created = false;
-   VkPipelineCache vk_pipeline_cache = is_static_shader ? vk_pipeline_cache_static_ :
-                                                          vk_pipeline_cache_non_static_;
--  return compute_.get_or_create(compute_info, vk_pipeline_cache, vk_pipeline_base, name, created);
-+  VkPipeline pipeline = compute_.get_or_create(
-+      compute_info, vk_pipeline_cache, vk_pipeline_base, name, created);
+@@ -60,6 +61,9 @@ VkPipeline VKPipelinePool::get_or_create_compute_pipeline(const VKComputeInfo &c
+   if (created) {
+     compilation_counter_.fetch_add(1, std::memory_order_relaxed);
+   }
 +  if (created && is_static_shader) {
 +    static_pipelines_created_ = true;
 +  }
-+  return pipeline;
+   return pipeline;
  }
  
- template<>
-@@ -137,8 +143,12 @@ VkPipeline VKPipelinePool::get_or_create_graphics_pipeline(const VKGraphicsInfo
-       "otherwise an incorrect fragment output library will be linked.");
-   VkPipelineCache vk_pipeline_cache = is_static_shader ? vk_pipeline_cache_static_ :
-                                                          vk_pipeline_cache_non_static_;
--  return graphics_.get_or_create(
-+  VkPipeline pipeline = graphics_.get_or_create(
-       graphics_info, vk_pipeline_cache, vk_pipeline_base, name, r_created);
+@@ -147,6 +151,9 @@ VkPipeline VKPipelinePool::get_or_create_graphics_pipeline(const VKGraphicsInfo
+   if (r_created) {
+     compilation_counter_.fetch_add(1, std::memory_order_relaxed);
+   }
 +  if (r_created && is_static_shader) {
 +    static_pipelines_created_ = true;
 +  }
-+  return pipeline;
+   return pipeline;
  }
  
- static VkPipeline create_graphics_pipeline_no_libs(const VKGraphicsInfo &graphics_info,
-@@ -490,8 +500,12 @@ VkPipeline VKPipelinePool::get_or_create_vertex_input_lib(
+@@ -499,8 +506,12 @@ VkPipeline VKPipelinePool::get_or_create_vertex_input_lib(
      const VKGraphicsInfo::VertexIn &vertex_input_info)
  {
    bool created = false;
@@ -10739,7 +10731,7 @@ index 59a92c21..12d4441a 100644
  }
  
  template<>
-@@ -571,8 +585,12 @@ VkPipeline VKPipelinePool::get_or_create_fragment_output_lib(
+@@ -580,8 +591,12 @@ VkPipeline VKPipelinePool::get_or_create_fragment_output_lib(
      const VKGraphicsInfo::FragmentOut &fragment_output_info)
  {
    bool created = false;
@@ -10753,7 +10745,7 @@ index 59a92c21..12d4441a 100644
  }
  
  template<>
-@@ -668,36 +686,31 @@ static std::string pipeline_cache_filepath_get()
+@@ -688,36 +703,31 @@ static std::string pipeline_cache_filepath_get()
    std::string cache_file = cache_dir + "static.bin";
    return cache_file;
  }
@@ -10805,7 +10797,7 @@ index 59a92c21..12d4441a 100644
    prefix.data_size = read_prefix.data_size;
    if (memcmp(&read_prefix, &prefix, sizeof(VKPipelineCachePrefixHeader)) != 0) {
      /* Headers are different, most likely the cache will not work and potentially crash the driver.
-@@ -707,22 +720,45 @@ void VKPipelinePool::read_from_disk()
+@@ -727,22 +737,45 @@ void VKPipelinePool::read_from_disk()
                "Pipeline cache on disk [%s] is ignored as it was written by a different driver or "
                "Blender version. Cache will be overwritten when exiting.",
                cache_file.c_str());
@@ -10858,7 +10850,7 @@ index 59a92c21..12d4441a 100644
  #endif
  }
  
-@@ -735,6 +771,16 @@ void VKPipelinePool::write_to_disk()
+@@ -755,6 +788,16 @@ void VKPipelinePool::write_to_disk()
      return;
    }
  
@@ -10875,7 +10867,7 @@ index 59a92c21..12d4441a 100644
    VKDevice &device = VKBackend::get().device;
    size_t data_size;
    device.functions.vkGetPipelineCacheData(
-@@ -743,15 +789,22 @@ void VKPipelinePool::write_to_disk()
+@@ -763,15 +806,22 @@ void VKPipelinePool::write_to_disk()
    device.functions.vkGetPipelineCacheData(
        device.vk_handle(), vk_pipeline_cache_static_, &data_size, buffer.data());
  
@@ -10906,18 +10898,10 @@ index 59a92c21..12d4441a 100644
  }
  
 diff --git a/source/blender/gpu/vulkan/vk_pipeline_pool.hh b/source/blender/gpu/vulkan/vk_pipeline_pool.hh
-index 057011a3..93333843 100644
+index e10e659bd..bca8e2ac1 100644
 --- a/source/blender/gpu/vulkan/vk_pipeline_pool.hh
 +++ b/source/blender/gpu/vulkan/vk_pipeline_pool.hh
-@@ -8,6 +8,7 @@
- 
- #pragma once
- 
-+#include <atomic>
- #include <cstring>
- 
- #include "xxhash.h"
-@@ -383,6 +384,12 @@ class VKPipelinePool : public NonCopyable {
+@@ -372,6 +372,12 @@ class VKPipelinePool : public NonCopyable {
   private:
    VkPipelineCache vk_pipeline_cache_static_;
    VkPipelineCache vk_pipeline_cache_non_static_;
@@ -10931,7 +10915,7 @@ index 057011a3..93333843 100644
    VKPipelineMap<VKComputeInfo> compute_;
    VKPipelineMap<VKGraphicsInfo> graphics_;
 diff --git a/source/blender/imbuf/intern/oiio/openimageio_support.cc b/source/blender/imbuf/intern/oiio/openimageio_support.cc
-index 97368a65..daba0118 100644
+index f2928b0a8..9e1a7570b 100644
 --- a/source/blender/imbuf/intern/oiio/openimageio_support.cc
 +++ b/source/blender/imbuf/intern/oiio/openimageio_support.cc
 @@ -11,9 +11,14 @@
@@ -11035,7 +11019,7 @@ index 97368a65..daba0118 100644
  /* Utility to in-place expand an n-component pixel buffer into a 4-component buffer. */
  template<typename T>
  static void fill_all_channels(T *pixels, int width, int height, int components, T alpha)
-@@ -392,15 +476,36 @@ bool imb_oiio_write(const WriteContext &ctx, const char *filepath, const ImageSp
+@@ -404,15 +488,36 @@ bool imb_oiio_write(const WriteContext &ctx, const char *filepath, const ImageSp
  
    bool write_ok = false;
    bool close_ok = false;
@@ -11077,10 +11061,10 @@ index 97368a65..daba0118 100644
  
    return all_ok;
 diff --git a/source/blender/imbuf/movie/intern/movie_write.cc b/source/blender/imbuf/movie/intern/movie_write.cc
-index 1619c284..d9e6e642 100644
+index 7f5d74801..fefbb1522 100644
 --- a/source/blender/imbuf/movie/intern/movie_write.cc
 +++ b/source/blender/imbuf/movie/intern/movie_write.cc
-@@ -1511,7 +1511,18 @@ static bool start_ffmpeg_impl(MovieWriter *context,
+@@ -1910,7 +1910,18 @@ static bool start_ffmpeg_impl(MovieWriter *context,
          &of->metadata, context->stamp_data, ffmpeg_add_metadata_callback, false);
    }
  
@@ -11100,7 +11084,7 @@ index 1619c284..d9e6e642 100644
    if (ret < 0) {
      BKE_report(reports,
                 RPT_ERROR,
-@@ -1708,7 +1719,8 @@ static MovieWriter *ffmpeg_movie_open(const Scene *scene,
+@@ -2104,7 +2115,8 @@ static MovieWriter *ffmpeg_movie_open(const Scene *scene,
    context->ffmpeg_gop_size = 12;
    context->ffmpeg_autosplit = false;
    context->stamp_data = nullptr;
@@ -11110,10 +11094,29 @@ index 1619c284..d9e6e642 100644
  
    context->ffmpeg_autosplit_count = 0;
    context->ffmpeg_preview = preview;
-@@ -1779,6 +1791,9 @@ static void end_ffmpeg_impl(MovieWriter *context, bool is_autosplit)
- {
-   CLOG_STR_INFO(&LOG, "ffmpeg: closing");
+@@ -2143,7 +2155,7 @@ static bool ffmpeg_write_audio(MovieWriter *context, const int frame_final)
+       return false;
+     }
+     context->audio_mixdown_sample = previous->audio_mixdown_sample;
+-    context->audio_time_total = previous->audio_time_total;
++    context->audio_samples_total = previous->audio_samples_total;
+     end_ffmpeg_impl(previous, true);
+     MEM_delete(previous);
+     context->autosplit_previous = nullptr;
+@@ -2151,7 +2163,8 @@ static bool ffmpeg_write_audio(MovieWriter *context, const int frame_final)
+   if (context->audio_stream) {
+     write_audio_frames(context, context->video_time_end, frame_final);
+   }
+-  return frame_final == INT_MAX || context->audio_time_total >= context->video_time_end;
++  return frame_final == INT_MAX || !context->audio_stream ||
++         context->audio_samples_total + context->audio_input_samples > context->audio_samples_target;
+ }
  
+ #  ifdef WITH_AUDASPACE
+@@ -2237,6 +2250,9 @@ static void end_ffmpeg_impl(MovieWriter *context, bool is_autosplit)
+ 
+   /* Write the remaining audio of the written video frames. */
+   ffmpeg_write_audio(context, INT_MAX);
 +  if (!is_autosplit) {
 +    write_audio_tail(context);
 +  }
@@ -11121,10 +11124,10 @@ index 1619c284..d9e6e642 100644
  
    if (context->video_stream) {
 diff --git a/source/blender/imbuf/movie/intern/movie_write.hh b/source/blender/imbuf/movie/intern/movie_write.hh
-index 6c720138..6a7471ce 100644
+index c31f66a69..329b8f0d4 100644
 --- a/source/blender/imbuf/movie/intern/movie_write.hh
 +++ b/source/blender/imbuf/movie/intern/movie_write.hh
-@@ -77,8 +77,12 @@ struct MovieWriter {
+@@ -87,8 +87,12 @@ struct MovieWriter {
    uint8_t *audio_input_buffer = nullptr;
    uint8_t *audio_deinterleave_buffer = nullptr;
    int audio_input_samples = 0;
@@ -11138,35 +11141,34 @@ index 6c720138..6a7471ce 100644
 +  int64_t audio_samples_target = 0;
    bool audio_deinterleave = false;
    int audio_sample_size = 0;
- 
-@@ -106,6 +110,9 @@ AVStream *alloc_audio_stream(MovieWriter *context,
-                              int error_maxncpy,
-                              ReportList *reports);
- void write_audio_frames(MovieWriter *context, double to_pts);
-+/* The audio up to the last video frame's end that whole encoder frames left, as one shorter last
-+ * frame where the codec takes one: the audio ends where the video does. */
+   /* Position of the audio mixdown, to find the frames that the next audio samples depend on. */
+@@ -130,6 +134,7 @@ AVStream *alloc_audio_stream(MovieWriter *context,
+  * \a frame_final, since the audio properties of later frames might not be known yet.
+  */
+ void write_audio_frames(MovieWriter *context, double to_pts, int frame_final);
 +void write_audio_tail(MovieWriter *context);
  
  }  // namespace blender
  
 diff --git a/source/blender/imbuf/movie/intern/movie_write_audio.cc b/source/blender/imbuf/movie/intern/movie_write_audio.cc
-index 0ffd942e..eb46801e 100644
+index b9a02918a..8bcac1bc2 100644
 --- a/source/blender/imbuf/movie/intern/movie_write_audio.cc
 +++ b/source/blender/imbuf/movie/intern/movie_write_audio.cc
-@@ -42,17 +42,18 @@ static bool request_float_audio_buffer(int codec_id)
+@@ -45,7 +45,7 @@ static bool request_float_audio_buffer(int codec_id)
  
  #  ifdef WITH_AUDASPACE
  
--static int write_audio_frame(MovieWriter *context)
-+/* Encodes the next `nb_samples` (at most audio_input_samples) of the mixdown. */
-+static int write_audio_frame(MovieWriter *context, int nb_samples)
+-static int write_audio_frame(MovieWriter *context, const int state_frame)
++static int write_audio_frame(MovieWriter *context, const int state_frame, const int nb_samples)
  {
    AVFrame *frame = nullptr;
    AVCodecContext *c = context->audio_codec;
- 
--  bke::sound_device_read(
--      context->audio_mixdown_device, context->audio_input_buffer, context->audio_input_samples);
-+  bke::sound_device_read(context->audio_mixdown_device, context->audio_input_buffer, nb_samples);
+@@ -54,11 +54,12 @@ static int write_audio_frame(MovieWriter *context, const int state_frame)
+                                    context->audio_mixdown_sample,
+                                    state_frame,
+                                    context->audio_input_buffer,
+-                                   context->audio_input_samples);
++                                   nb_samples);
  
    frame = av_frame_alloc();
 -  frame->pts = context->audio_time / av_q2d(c->time_base);
@@ -11175,9 +11177,9 @@ index 0ffd942e..eb46801e 100644
 +  frame->pts = context->audio_samples;
 +  frame->nb_samples = nb_samples;
    frame->format = c->sample_fmt;
- #    ifdef FFMPEG_USE_OLD_CHANNEL_VARS
-   frame->channels = c->channels;
-@@ -86,8 +87,7 @@ static int write_audio_frame(MovieWriter *context)
+   av_channel_layout_copy(&frame->ch_layout, &c->ch_layout);
+   const int num_channels = c->ch_layout.nb_channels;
+@@ -86,8 +87,7 @@ static int write_audio_frame(MovieWriter *context, const int state_frame)
                             num_channels,
                             c->sample_fmt,
                             context->audio_input_buffer,
@@ -11187,16 +11189,17 @@ index 0ffd942e..eb46801e 100644
                             1);
  
    int success = 1;
-@@ -135,6 +135,8 @@ static int write_audio_frame(MovieWriter *context)
+@@ -132,6 +132,9 @@ static int write_audio_frame(MovieWriter *context, const int state_frame)
    av_packet_free(&pkt);
    av_frame_free(&frame);
  
++  context->audio_mixdown_sample += nb_samples;
 +  context->audio_samples += nb_samples;
 +  context->audio_samples_total += nb_samples;
    return success;
  }
  #  endif /* #ifdef WITH_AUDASPACE */
-@@ -421,7 +423,7 @@ AVStream *alloc_audio_stream(MovieWriter *context,
+@@ -421,7 +424,7 @@ AVStream *alloc_audio_stream(MovieWriter *context,
          context->audio_input_samples * audio_channels * context->audio_sample_size);
    }
  
@@ -11205,27 +11208,46 @@ index 0ffd942e..eb46801e 100644
  
    avcodec_parameters_from_context(st->codecpar, c);
  
-@@ -432,19 +434,41 @@ void write_audio_frames(MovieWriter *context, double to_pts)
+@@ -452,8 +455,9 @@ static bool audio_frame_is_final(const MovieWriter *context, const int frame_fin
+ static int audio_frame_state_frame(const MovieWriter *context)
+ {
+   const double fps = context->audio_mixdown_fps;
+-  int64_t frame = std::max(int64_t(context->audio_time_total * fps) - 1, int64_t(0));
+-  while (context->audio_time_total >= (frame + 1) / fps) {
++  const double elapsed = double(context->audio_samples_total) / context->audio_codec->sample_rate;
++  int64_t frame = std::max(int64_t(elapsed * fps) - 1, int64_t(0));
++  while (elapsed >= (frame + 1) / fps) {
+     frame++;
+   }
+   return int(std::min(context->audio_start_frame + frame, int64_t(INT_MAX)));
+@@ -464,26 +468,47 @@ void write_audio_frames(MovieWriter *context, double to_pts, int frame_final)
  {
  #  ifdef WITH_AUDASPACE
    AVCodecContext *c = context->audio_codec;
 -
 -  while (context->audio_stream) {
--    if ((context->audio_time_total >= to_pts) || !write_audio_frame(context)) {
+-    if (context->audio_time_total >= to_pts) {
+-      break;
+-    }
 +  /* Whole frames up to the video so far, never past it: write_audio_tail ends the audio there. */
 +  context->audio_samples_target = llround(to_pts * double(c->sample_rate));
 +  while (context->audio_stream &&
 +         context->audio_samples_total + context->audio_input_samples <=
 +             context->audio_samples_target)
 +  {
-+    if (!write_audio_frame(context, context->audio_input_samples)) {
+     std::unique_lock lock = BKE_sound_recording_lock(*context->audio_recording);
+     if (!audio_frame_is_final(context, frame_final) ||
+-        !write_audio_frame(context, audio_frame_state_frame(context)))
++        !write_audio_frame(context, audio_frame_state_frame(context), context->audio_input_samples))
+     {
        break;
      }
+-    context->audio_mixdown_sample += context->audio_input_samples;
 -    context->audio_time_total += double(context->audio_input_samples) / double(c->sample_rate);
 -    context->audio_time += double(context->audio_input_samples) / double(c->sample_rate);
    }
  #  else
-   UNUSED_VARS(context, to_pts);
+   UNUSED_VARS(context, to_pts, frame_final);
  #  endif
  }
  
@@ -11236,14 +11258,17 @@ index 0ffd942e..eb46801e 100644
 +    return;
 +  }
 +  const int64_t rest = context->audio_samples_target - context->audio_samples_total;
-+  if (rest <= 0) {
++  if (rest <= 0 || rest >= context->audio_input_samples) {
 +    return;
 +  }
 +  /* A codec with fixed frames pads its last one, which then outlasts the video by its padding. */
 +  const bool short_last_frame = context->audio_codec->codec->capabilities &
 +                                (AV_CODEC_CAP_SMALL_LAST_FRAME |
 +                                 AV_CODEC_CAP_VARIABLE_FRAME_SIZE);
-+  write_audio_frame(context, short_last_frame ? int(rest) : context->audio_input_samples);
++  std::unique_lock lock = BKE_sound_recording_lock(*context->audio_recording);
++  write_audio_frame(context,
++                    audio_frame_state_frame(context),
++                    short_last_frame ? int(rest) : context->audio_input_samples);
 +#  else
 +  UNUSED_VARS(context);
 +#  endif
@@ -11253,7 +11278,7 @@ index 0ffd942e..eb46801e 100644
  
  #endif /* WITH_FFMPEG */
 diff --git a/source/blender/io/usd/intern/usd_hook.cc b/source/blender/io/usd/intern/usd_hook.cc
-index eab5ede9..c6c96ec9 100644
+index 2607960b1..130b774a9 100644
 --- a/source/blender/io/usd/intern/usd_hook.cc
 +++ b/source/blender/io/usd/intern/usd_hook.cc
 @@ -4,6 +4,11 @@
@@ -11328,10 +11353,10 @@ index eab5ede9..c6c96ec9 100644
 +
 +#endif /* WITH_PYTHON */
 diff --git a/source/blender/makesrna/intern/rna_fcurve.cc b/source/blender/makesrna/intern/rna_fcurve.cc
-index ea7433de..374ee104 100644
+index 4f283ab1e..bfb3ca6b6 100644
 --- a/source/blender/makesrna/intern/rna_fcurve.cc
 +++ b/source/blender/makesrna/intern/rna_fcurve.cc
-@@ -295,7 +295,12 @@ static void rna_ChannelDriver_update_data_impl(Main *bmain,
+@@ -304,7 +304,12 @@ static void rna_ChannelDriver_update_data_impl(Main *bmain,
                                                 ID *owner_id,
                                                 ChannelDriver *driver)
  {
@@ -11345,7 +11370,7 @@ index ea7433de..374ee104 100644
  
    /* TODO: this really needs an update guard... */
    DEG_relations_tag_update(bmain);
-@@ -497,7 +502,13 @@ void rna_DriverVariable_name_set(PointerRNA *ptr, const char *value)
+@@ -503,7 +508,13 @@ void rna_DriverVariable_name_set(PointerRNA *ptr, const char *value)
  static DriverVar *rna_Driver_new_variable(ChannelDriver *driver)
  {
    /* call the API function for this */
@@ -11360,7 +11385,7 @@ index ea7433de..374ee104 100644
  }
  
  static void rna_Driver_remove_variable(ChannelDriver *driver,
-@@ -512,6 +523,9 @@ static void rna_Driver_remove_variable(ChannelDriver *driver,
+@@ -518,6 +529,9 @@ static void rna_Driver_remove_variable(ChannelDriver *driver,
  
    driver_free_variable_ex(driver, dvar);
    dvar_ptr->invalidate();
@@ -11371,10 +11396,10 @@ index ea7433de..374ee104 100644
  
  /* ****************************** */
 diff --git a/source/blender/render/RE_engine.h b/source/blender/render/RE_engine.h
-index 1b0ec5bf..85e5f6ae 100644
+index 4d215be29..b5c9cb371 100644
 --- a/source/blender/render/RE_engine.h
 +++ b/source/blender/render/RE_engine.h
-@@ -127,6 +127,8 @@ struct RenderEngineType {
+@@ -138,6 +138,8 @@ struct RenderEngineType {
  
    /* RNA integration */
    ExtensionRNA rna_ext;
@@ -11384,7 +11409,7 @@ index 1b0ec5bf..85e5f6ae 100644
  
  using update_render_passes_cb_t = void (*)(void *userdata,
 diff --git a/source/blender/render/RE_pipeline.h b/source/blender/render/RE_pipeline.h
-index 07a58cb3..8940c94b 100644
+index b7619ea5e..77a1670df 100644
 --- a/source/blender/render/RE_pipeline.h
 +++ b/source/blender/render/RE_pipeline.h
 @@ -220,6 +220,7 @@ void RE_FreeAllPersistentData();
@@ -11411,7 +11436,7 @@ index 07a58cb3..8940c94b 100644
  void RE_RenderFreestyleStrokes(struct Render *re,
                                 struct Main *bmain,
 diff --git a/source/blender/render/intern/engine.cc b/source/blender/render/intern/engine.cc
-index df4b328c..25d1ec6f 100644
+index 91ec8465a..571535e5c 100644
 --- a/source/blender/render/intern/engine.cc
 +++ b/source/blender/render/intern/engine.cc
 @@ -6,6 +6,7 @@
@@ -11422,7 +11447,7 @@ index df4b328c..25d1ec6f 100644
  #include <cstddef>
  #include <cstdlib>
  #include <cstring>
-@@ -169,6 +170,9 @@ static void engine_depsgraph_free(RenderEngine *engine)
+@@ -170,6 +171,9 @@ static void engine_depsgraph_free(RenderEngine *engine)
  
  void RE_engine_free(RenderEngine *engine)
  {
@@ -11496,7 +11521,7 @@ index df4b328c..25d1ec6f 100644
    }
  
    engine->has_grease_pencil = DRW_render_check_grease_pencil(engine->depsgraph);
-@@ -1036,9 +1070,14 @@ bool RE_engine_render(Render *re, bool do_all)
+@@ -1002,9 +1036,14 @@ bool RE_engine_render(Render *re, bool do_all)
      }
    }
  
@@ -11513,10 +11538,10 @@ index df4b328c..25d1ec6f 100644
      engine = RE_engine_create(type);
      re->engine = engine;
 diff --git a/source/blender/render/intern/pipeline.cc b/source/blender/render/intern/pipeline.cc
-index 293f1cd3..63f229f2 100644
+index 18d0e69ce..405f7a379 100644
 --- a/source/blender/render/intern/pipeline.cc
 +++ b/source/blender/render/intern/pipeline.cc
-@@ -2719,6 +2719,106 @@ void RE_RenderAnim(Render *re,
+@@ -2729,6 +2729,106 @@ void RE_RenderAnim(Render *re,
    G.is_rendering = false;
  }
  
@@ -11624,10 +11649,10 @@ index 293f1cd3..63f229f2 100644
  {
    /* Ensure within GPU render boundary. */
 diff --git a/source/blender/windowmanager/WM_types.hh b/source/blender/windowmanager/WM_types.hh
-index 83cd1af0..4dac177f 100644
+index 42e15e397..e93168528 100644
 --- a/source/blender/windowmanager/WM_types.hh
 +++ b/source/blender/windowmanager/WM_types.hh
-@@ -232,6 +232,25 @@ enum {
+@@ -234,6 +234,25 @@ enum {
  
    /** Operator is registered from a local node group or a node group asset. */
    OPTYPE_NODE_TOOL = (1 << 13),
@@ -11654,10 +11679,10 @@ index 83cd1af0..4dac177f 100644
  
  /** For #WM_cursor_grab_enable wrap axis. */
 diff --git a/source/blender/windowmanager/intern/wm_files.cc b/source/blender/windowmanager/intern/wm_files.cc
-index fddb50b0..d1ec6bf6 100644
+index 311215a6d..63c366521 100644
 --- a/source/blender/windowmanager/intern/wm_files.cc
 +++ b/source/blender/windowmanager/intern/wm_files.cc
-@@ -2619,7 +2619,7 @@ enum class OpenTrust {
+@@ -2612,7 +2612,7 @@ enum class OpenTrust {
      }
      case OpenTrust::CurrentSession: {
        /* Keep the trust of the current session rather than the preference. */
@@ -11666,7 +11691,7 @@ index fddb50b0..d1ec6bf6 100644
        break;
      }
      case OpenTrust::Recover: {
-@@ -2918,6 +2918,9 @@ void WM_OT_read_userpref(wmOperatorType *ot)
+@@ -2911,6 +2911,9 @@ void WM_OT_read_userpref(wmOperatorType *ot)
  
    ot->invoke = wm_userpref_revert_invoke;
    ot->exec = wm_userpref_read_exec;
@@ -11676,7 +11701,7 @@ index fddb50b0..d1ec6bf6 100644
  }
  
  static wmOperatorStatus wm_userpref_read_invoke(bContext *C,
-@@ -2960,6 +2963,9 @@ void WM_OT_read_factory_userpref(wmOperatorType *ot)
+@@ -2953,6 +2956,9 @@ void WM_OT_read_factory_userpref(wmOperatorType *ot)
    ot->invoke = wm_userpref_read_invoke;
    ot->exec = wm_userpref_read_exec;
  
@@ -11686,7 +11711,7 @@ index fddb50b0..d1ec6bf6 100644
    read_factory_reset_props(ot);
  }
  
-@@ -3191,6 +3197,9 @@ void WM_OT_read_homefile(wmOperatorType *ot)
+@@ -3184,6 +3190,9 @@ void WM_OT_read_homefile(wmOperatorType *ot)
  
    read_homefile_props(ot);
  
@@ -11696,7 +11721,7 @@ index fddb50b0..d1ec6bf6 100644
    /* Omit poll to run in background mode. */
  }
  
-@@ -3238,6 +3247,9 @@ void WM_OT_read_factory_settings(wmOperatorType *ot)
+@@ -3231,6 +3240,9 @@ void WM_OT_read_factory_settings(wmOperatorType *ot)
    ot->exec = wm_homefile_read_exec;
    /* Omit poll to run in background mode. */
  
@@ -11706,7 +11731,7 @@ index fddb50b0..d1ec6bf6 100644
    read_factory_reset_props(ot);
  
    read_homefile_props(ot);
-@@ -3542,6 +3554,8 @@ void WM_OT_open_mainfile(wmOperatorType *ot)
+@@ -3538,6 +3550,8 @@ void WM_OT_open_mainfile(wmOperatorType *ot)
    ot->exec = wm_open_mainfile_exec;
    ot->check = wm_open_mainfile_check;
    ot->ui = wm_open_mainfile_ui;
@@ -11746,10 +11771,10 @@ index fddb50b0..d1ec6bf6 100644
                                   FILE_TYPE_BLENDER,
                                   FILE_BLENDER,
 diff --git a/source/blender/windowmanager/intern/wm_init_exit.cc b/source/blender/windowmanager/intern/wm_init_exit.cc
-index 2c262d52..f9f7a90b 100644
+index 7cc31bad1..87916b6b3 100644
 --- a/source/blender/windowmanager/intern/wm_init_exit.cc
 +++ b/source/blender/windowmanager/intern/wm_init_exit.cc
-@@ -172,8 +172,11 @@ void WM_init_gpu_offscreen()
+@@ -173,8 +173,11 @@ void WM_init_gpu_offscreen()
      return;
    }
  
@@ -11763,7 +11788,7 @@ index 2c262d52..f9f7a90b 100644
  
    GPU_init();
  
-@@ -459,9 +462,16 @@ void WM_init_splash(bContext *C)
+@@ -460,9 +463,16 @@ void WM_init_splash(bContext *C)
    CTX_wm_window_set(C, prevwin);
  }
  
@@ -11781,7 +11806,7 @@ index 2c262d52..f9f7a90b 100644
    const char *imports[] = {"bpy", nullptr};
    BPY_run_string_eval(C, imports, "bpy.utils.load_scripts_extensions()");
 diff --git a/source/creator/CMakeLists.txt b/source/creator/CMakeLists.txt
-index 75b66379..9c1edd57 100644
+index 4dd560fcf..e366ea98d 100644
 --- a/source/creator/CMakeLists.txt
 +++ b/source/creator/CMakeLists.txt
 @@ -11,10 +11,22 @@ set(INC
@@ -12179,7 +12204,7 @@ index 75b66379..9c1edd57 100644
      install(
        FILES ${CMAKE_BINARY_DIR}/blender.exe.manifest
        DESTINATION "."
-@@ -1767,7 +2010,7 @@ elseif(WIN32)
+@@ -1744,7 +1987,7 @@ elseif(WIN32)
    endif()
  
  
@@ -12188,7 +12213,7 @@ index 75b66379..9c1edd57 100644
      cmake_path(GET PYTHON_EXECUTABLE FILENAME PYTHON_EXECUTABLE_NAME_ONLY)
      # Configure then generate file. Note that this copies the literal generator
      # for the Python executable name. So the file needs to be generated afterwards
-@@ -1830,80 +2073,90 @@ elseif(WIN32)
+@@ -1807,80 +2050,90 @@ elseif(WIN32)
      windows_process_platform_bundled_libraries("${PLATFORM_BUNDLED_LIBRARIES}")
    endif()
  elseif(APPLE)
@@ -12339,7 +12364,7 @@ index 75b66379..9c1edd57 100644
    endif()
  
    if(PLATFORM_BUNDLED_LIBRARIES AND TARGETDIR_LIB)
-@@ -1951,7 +2204,7 @@ elseif(APPLE)
+@@ -1928,7 +2181,7 @@ elseif(APPLE)
      )
    endif()
  
@@ -12348,7 +12373,7 @@ index 75b66379..9c1edd57 100644
      cmake_path(GET PYTHON_EXECUTABLE FILENAME PYTHON_EXECUTABLE_NAME_ONLY)
      configure_file(
        ${CMAKE_SOURCE_DIR}/release/darwin/scripts/blender-system-info.sh.in
-@@ -2127,7 +2380,7 @@ if((DEFINED LIBDIR) AND TARGETDIR_LIB)
+@@ -2104,7 +2357,7 @@ if((DEFINED LIBDIR) AND TARGETDIR_LIB)
          ${USD_LIBRARY_DIR}/usd
          DESTINATION ${TARGETDIR_LIB}
        )
@@ -12357,7 +12382,7 @@ index 75b66379..9c1edd57 100644
      elseif(USD_PYTHON_SUPPORT)
        install(DIRECTORY
          ${USD_LIBRARY_DIR}/usd
-@@ -2135,11 +2388,15 @@ if((DEFINED LIBDIR) AND TARGETDIR_LIB)
+@@ -2112,11 +2365,15 @@ if((DEFINED LIBDIR) AND TARGETDIR_LIB)
        )
        install(DIRECTORY ${LIBDIR}/usd/plugin/usd/ DESTINATION ${TARGETDIR_LIB}/usd)
      else()
@@ -12375,7 +12400,7 @@ index 75b66379..9c1edd57 100644
      endif()
    endif()
    if(WIN32)
-@@ -2225,7 +2482,10 @@ endif()
+@@ -2202,7 +2459,10 @@ endif()
  # -----------------------------------------------------------------------------
  # Setup launcher
  
@@ -12387,7 +12412,7 @@ index 75b66379..9c1edd57 100644
    set(BLENDER_BIN "blender.exe")
    install(
      TARGETS blender blender-launcher
-@@ -2248,7 +2508,7 @@ endif()
+@@ -2225,7 +2485,7 @@ endif()
  
  # -----------------------------------------------------------------------------
  # Windows shared library manifest
@@ -12398,7 +12423,7 @@ index 75b66379..9c1edd57 100644
  
 diff --git a/source/creator/ba_app_agent.cc b/source/creator/ba_app_agent.cc
 new file mode 100644
-index 00000000..bc082bc2
+index 000000000..d51a30aee
 --- /dev/null
 +++ b/source/creator/ba_app_agent.cc
 @@ -0,0 +1,629 @@
@@ -12937,7 +12962,7 @@ index 00000000..bc082bc2
 +  app->append_str("tempdir", BKE_tempdir_session());
 +  {
 +    char cache_path[FILE_MAX];
-+    BKE_appdir_folder_caches(cache_path, sizeof(cache_path));
++    BKE_appdir_folder_caches(MutableCStr(cache_path));
 +    app->append_str("cachedir", cache_path);
 +  }
 +  app->append_int("render_icon_size", int(ui::icon_preview_to_render_size(ICON_SIZE_ICON)));
@@ -13006,9 +13031,9 @@ index 00000000..bc082bc2
 +  int value = 0;
 +  if (!RNA_enum_value_from_id(rna_enum_wm_job_type_items, job_type.c_str(), &value)) {
 +    std::string ids;
-+    for (const EnumPropertyItem *item = rna_enum_wm_job_type_items; item->identifier; item++) {
-+      if (item->identifier[0]) {
-+        ids += std::string(ids.empty() ? "" : ", ") + "'" + item->identifier + "'";
++    for (const EnumPropertyItem &item : rna_enum_wm_job_type_items) {
++      if (item.identifier && item.identifier[0]) {
++        ids += std::string(ids.empty() ? "" : ", ") + "'" + item.identifier + "'";
 +      }
 +    }
 +    return "TypeError: bpy.app.is_job_running(): job_type '" + std::string(job_type) +
@@ -13034,7 +13059,7 @@ index 00000000..bc082bc2
 \ No newline at end of file
 diff --git a/source/creator/ba_app_agent.hh b/source/creator/ba_app_agent.hh
 new file mode 100644
-index 00000000..5c4ca7ad
+index 000000000..5c4ca7ad1
 --- /dev/null
 +++ b/source/creator/ba_app_agent.hh
 @@ -0,0 +1,34 @@
@@ -13075,10 +13100,10 @@ index 00000000..5c4ca7ad
 \ No newline at end of file
 diff --git a/source/creator/ba_shim.cc b/source/creator/ba_shim.cc
 new file mode 100644
-index 00000000..eabff2bf
+index 000000000..881e7ad96
 --- /dev/null
 +++ b/source/creator/ba_shim.cc
-@@ -0,0 +1,3311 @@
+@@ -0,0 +1,3305 @@
 +/* SPDX-FileCopyrightText: 2026 Baku contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
 + */
@@ -14273,7 +14298,7 @@ index 00000000..eabff2bf
 +      int i = 0;
 +      RNA_PROP_BEGIN (ptr, itemptr, prop) {
 +        if (i >= 1000) break;
-+        char *name = RNA_struct_name_get_alloc(&itemptr, nullptr, 0, nullptr);
++        char *name = RNA_struct_name_get_alloc(&itemptr, std::nullopt, nullptr);
 +        if (name) {
 +          arr->append_str(name);
 +          MEM_delete(name);
@@ -14391,18 +14416,12 @@ index 00000000..eabff2bf
 +    int bit = 0;
 +    if (!RNA_property_enum_value(C, ptr, prop, item.c_str(), &bit)) {
 +      /* bpy's: 'NOPE' not found in ('X', 'Y', 'Z') */
-+      const EnumPropertyItem *enum_items = nullptr;
-+      int totitem = 0;
-+      bool free_items = false;
-+      RNA_property_enum_items(C, ptr, prop, &enum_items, &totitem, &free_items);
++      Vector<EnumPropertyItem> storage;
 +      std::string names;
-+      for (int i = 0; i < totitem; i++) {
-+        if (enum_items[i].identifier && enum_items[i].identifier[0]) {
-+          names += (names.empty() ? "'" : ", '") + std::string(enum_items[i].identifier) + "'";
++      for (const EnumPropertyItem &entry : RNA_property_enum_items(C, ptr, prop, storage)) {
++        if (entry.identifier && entry.identifier[0]) {
++          names += (names.empty() ? "'" : ", '") + std::string(entry.identifier) + "'";
 +        }
-+      }
-+      if (free_items) {
-+        MEM_delete(enum_items);
 +      }
 +      err_out = "'" + item + "' not found in (" + names + ")";
 +      return false;
@@ -14854,7 +14873,7 @@ index 00000000..eabff2bf
 +  data.flag = BKE_BPATH_FOREACH_PATH_ABSOLUTE | BKE_BPATH_FOREACH_PATH_SKIP_PACKED |
 +              BKE_BPATH_TRAVERSE_SKIP_WEAK_REFERENCES | BKE_BPATH_FOREACH_PATH_EXPAND_TOKENS |
 +              BKE_BPATH_FOREACH_PATH_EXPAND_SEQUENCES;
-+  data.callback_function = [](BPathForeachPathData *visit, char *, size_t, const char *src) {
++  data.callback_function = [](BPathForeachPathData *visit, MutableCStr, const char *src) {
 +    auto &out = *static_cast<std::ostringstream *>(visit->user_data);
 +    if (src && src[0]) {
 +      if (out.tellp() > 1) {
@@ -15132,14 +15151,14 @@ index 00000000..eabff2bf
 +  if (!bmain) return BA_ERR_NOT_INIT;
 +  char dir_src[FILE_MAX] = "";
 +  if (bmain->filepath[0]) {
-+    BLI_path_split_dir_part(bmain->filepath, dir_src, sizeof(dir_src));
++    BLI_path_split_dir_part(bmain->filepath, MutableCStr(dir_src));
 +    BLI_path_normalize(dir_src);
 +  }
 +  STRNCPY(bmain->filepath, path ? path : "");
 +  if (dir_src[0]) {
 +    if (bmain->filepath[0]) {
 +      char dir_dst[FILE_MAX];
-+      BLI_path_split_dir_part(bmain->filepath, dir_dst, sizeof(dir_dst));
++      BLI_path_split_dir_part(bmain->filepath, MutableCStr(dir_dst));
 +      BLI_path_normalize(dir_dst);
 +      if (BLI_path_cmp(dir_src, dir_dst) != 0) {
 +        BKE_bpath_relative_rebase(bmain, dir_src, dir_dst, nullptr);
@@ -16392,7 +16411,7 @@ index 00000000..eabff2bf
 +}  // extern "C"
 diff --git a/source/creator/ba_shim.h b/source/creator/ba_shim.h
 new file mode 100644
-index 00000000..fac0d55e
+index 000000000..fac0d55ed
 --- /dev/null
 +++ b/source/creator/ba_shim.h
 @@ -0,0 +1,825 @@
@@ -17223,7 +17242,7 @@ index 00000000..fac0d55e
 +#endif /* BA_SHIM_H */
 diff --git a/source/creator/ba_shim_anim.cc b/source/creator/ba_shim_anim.cc
 new file mode 100644
-index 00000000..31f2d1b2
+index 000000000..180c33051
 --- /dev/null
 +++ b/source/creator/ba_shim_anim.cc
 @@ -0,0 +1,544 @@
@@ -17350,7 +17369,7 @@ index 00000000..31f2d1b2
 +static bool eval_driver_on_original(bContext *C, ID *id, FCurve *fcu)
 +{
 +  ChannelDriver *driver = fcu->driver;
-+  if ((fcu->flag & (FCURVE_MUTED | FCURVE_DISABLED)) == 0 && !(driver->flag & DRIVER_FLAG_INVALID))
++  if ((fcu->flag & FCURVE_MUTED) == 0 && !(driver->flag & DRIVER_FLAG_INVALID))
 +  {
 +    PointerRNA id_ptr = RNA_id_pointer_create(id);
 +    PathResolvedRNA anim_rna;
@@ -17773,10 +17792,10 @@ index 00000000..31f2d1b2
 +}  // extern "C"
 diff --git a/source/creator/ba_shim_extra.cc b/source/creator/ba_shim_extra.cc
 new file mode 100644
-index 00000000..9d7999cb
+index 000000000..4f7e4b60e
 --- /dev/null
 +++ b/source/creator/ba_shim_extra.cc
-@@ -0,0 +1,3409 @@
+@@ -0,0 +1,3404 @@
 +/* SPDX-FileCopyrightText: 2026 Baku contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
 + *
@@ -18225,8 +18244,8 @@ index 00000000..9d7999cb
 +  else if (pt == PROP_ENUM) {
 +    const EnumPropertyRNA *eprop = reinterpret_cast<const EnumPropertyRNA *>(prop);
 +    const char *ident = nullptr;
-+    if (!(RNA_property_flag(prop) & PROP_ENUM_FLAG) && eprop->item &&
-+        RNA_enum_identifier(eprop->item, eprop->defaultvalue, &ident))
++    if (!(RNA_property_flag(prop) & PROP_ENUM_FLAG) && !eprop->items.is_empty() &&
++        RNA_enum_identifier(eprop->items, eprop->defaultvalue, &ident))
 +    {
 +      d->append_str("default", ident);
 +    }
@@ -18238,16 +18257,12 @@ index 00000000..9d7999cb
 +    if (fixed) d->append_str("fixed_type", RNA_struct_identifier(fixed));
 +  }
 +  if (pt == PROP_ENUM) {
-+    const EnumPropertyItem *items = nullptr;
-+    bool free_it = false;
-+    /* use_static: report the enum's own items and never call its item_fn. */
-+    RNA_property_enum_items_ex(nullptr, &null_ptr, prop, true, &items, nullptr, &free_it);
++    Vector<EnumPropertyItem> storage;
 +    auto ea = d->append_array("enum");
-+    if (items) {
-+      for (int i = 0; items[i].identifier != nullptr; ++i) {
-+        if (items[i].identifier[0]) ea->append_str(items[i].identifier);
++    for (const auto &entry : RNA_property_enum_items_ex(nullptr, &null_ptr, prop, true, storage)) {
++      if (entry.identifier && entry.identifier[0]) {
++        ea->append_str(entry.identifier);
 +      }
-+      if (free_it) MEM_delete(items);
 +    }
 +  }
 +  return d;
@@ -19102,7 +19117,7 @@ index 00000000..9d7999cb
 +      out->append_str("kind", "collection");
 +      RNA_PROP_BEGIN (&ptr, itemptr, prop) {
 +        if (total < cap) {
-+          char *name = RNA_struct_name_get_alloc(&itemptr, nullptr, 0, nullptr);
++          char *name = RNA_struct_name_get_alloc(&itemptr, std::nullopt, nullptr);
 +          if (name) {
 +            std::string key;
 +            for (const char *c = name; *c; c++) {
@@ -19219,8 +19234,7 @@ index 00000000..9d7999cb
 +    auto cons_a = out->append_array("constraints");
 +
 +    BlenderRNA &brna = RNA_blender_rna_get();
-+    for (const std::unique_ptr<StructRNA> &srna_u : brna.structs) {
-+      StructRNA *srna = srna_u.get();
++    for (StructRNA *srna : brna.structs) {
 +      const char *id = RNA_struct_identifier(srna);
 +      if (!id || !id[0]) continue;
 +      auto sd = structs_d->append_dict(id);
@@ -19372,10 +19386,10 @@ index 00000000..9d7999cb
 +    /* 3. RNA Struct (public map first, then runtime PropertyGroup/AddonPreferences structs) */
 +    StructRNA *srna = RNA_struct_find(target_id.c_str());
 +    if (!srna) {
-+      for (const std::unique_ptr<StructRNA> &u : RNA_blender_rna_get().structs) {
-+        const char *sid = RNA_struct_identifier(u.get());
++      for (StructRNA *u : RNA_blender_rna_get().structs) {
++        const char *sid = RNA_struct_identifier(u);
 +        if (sid && target_id == sid) {
-+          srna = u.get();
++          srna = u;
 +          break;
 +        }
 +      }
@@ -19404,8 +19418,8 @@ index 00000000..9d7999cb
 +    /* The type's own functions, like its properties above (RNA_struct_type_functions, like
 +     * RNA_struct_type_properties, is the type's own list); a base's functions are on the base. */
 +    auto funcs_a = out->append_array("functions");
-+    for (const std::unique_ptr<FunctionRNA> &link : RNA_struct_type_functions(srna)) {
-+      funcs_a->append(dump_rna_func_meta(link.get()));
++    for (FunctionRNA *link : RNA_struct_type_functions(srna)) {
++      funcs_a->append(dump_rna_func_meta(link));
 +    }
 +    *out_json = dup_cstr(serialize_json_val(*out));
 +    return BA_OK;
@@ -20104,10 +20118,10 @@ index 00000000..9d7999cb
 +  }
 +  BLI_strncpy(buffer, path.c_str(), sizeof(buffer));
 +  BLI_path_extension_strip(buffer);
-+  if (!BLI_path_frame(buffer, sizeof(buffer), frame, 4)) {
++  if (!BLI_path_frame(MutableCStr(buffer), frame, 4)) {
 +    return false;
 +  }
-+  if (!BLI_path_extension_replace(buffer, sizeof(buffer), ".obj")) {
++  if (!BLI_path_extension_replace(MutableCStr(buffer), ".obj")) {
 +    return false;
 +  }
 +  *r_path = buffer;
@@ -20960,7 +20974,7 @@ index 00000000..9d7999cb
 +    return BA_ERR_INVALID_STATE;
 +  }
 +  Mesh *mesh = reinterpret_cast<Mesh *>(ob->data);
-+  BMEditMesh *em = mesh->runtime->edit_mesh.get();
++  auto *em = mesh->runtime->edit_mesh.get();
 +  if (em == nullptr || em->bm == nullptr) {
 +    set_error(std::string("Object has no edit mesh: ") + std::string(ob->id.name + 2));
 +    return BA_ERR_INVALID_STATE;
@@ -21007,7 +21021,7 @@ index 00000000..9d7999cb
 +  std::string out = plural ? plural : "data";
 +  out += "[\"";
 +  char escaped[sizeof(id->name) * 2];
-+  BLI_str_escape(escaped, id->name + 2, sizeof(escaped));
++  BLI_str_escape(MutableCStr(escaped), id->name + 2);
 +  out += escaped;
 +  out += "\"]";
 +  return out;
@@ -21017,7 +21031,7 @@ index 00000000..9d7999cb
 +static std::string idprop_report_key(const char *name)
 +{
 +  char escaped[MAX_IDPROP_NAME * 2];
-+  BLI_str_escape(escaped, name, sizeof(escaped));
++  BLI_str_escape(MutableCStr(escaped), name);
 +  return std::string("[\"") + escaped + "\"]";
 +}
 +
@@ -21188,7 +21202,7 @@ index 00000000..9d7999cb
 +}
 diff --git a/source/creator/ba_shim_fluid.cc b/source/creator/ba_shim_fluid.cc
 new file mode 100644
-index 00000000..0b663373
+index 000000000..0b6633738
 --- /dev/null
 +++ b/source/creator/ba_shim_fluid.cc
 @@ -0,0 +1,596 @@
@@ -21791,7 +21805,7 @@ index 00000000..0b663373
 \ No newline at end of file
 diff --git a/source/creator/ba_shim_freestyle.cc b/source/creator/ba_shim_freestyle.cc
 new file mode 100644
-index 00000000..8b60610b
+index 000000000..8b60610b4
 --- /dev/null
 +++ b/source/creator/ba_shim_freestyle.cc
 @@ -0,0 +1,1611 @@
@@ -23409,7 +23423,7 @@ index 00000000..8b60610b
 \ No newline at end of file
 diff --git a/source/creator/ba_shim_freestyle.h b/source/creator/ba_shim_freestyle.h
 new file mode 100644
-index 00000000..8778cd9e
+index 000000000..8778cd9e7
 --- /dev/null
 +++ b/source/creator/ba_shim_freestyle.h
 @@ -0,0 +1,336 @@
@@ -23752,10 +23766,10 @@ index 00000000..8778cd9e
 \ No newline at end of file
 diff --git a/source/creator/ba_shim_health.cc b/source/creator/ba_shim_health.cc
 new file mode 100644
-index 00000000..c711045e
+index 000000000..9079ada4c
 --- /dev/null
 +++ b/source/creator/ba_shim_health.cc
-@@ -0,0 +1,621 @@
+@@ -0,0 +1,620 @@
 +/* SPDX-FileCopyrightText: 2026 Baku contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later */
 +
@@ -23838,8 +23852,7 @@ index 00000000..c711045e
 +  PointerRNA ptr;
 +  PropertyRNA *prop = nullptr;
 +  const std::string path = fcu.rna_path().c_str();
-+  if ((fcu.flag & FCURVE_DISABLED) || path.empty() ||
-+      !RNA_path_resolve_property(&id_ptr, path.c_str(), &ptr, &prop))
++  if (path.empty() || !RNA_path_resolve_property(&id_ptr, path.c_str(), &ptr, &prop))
 +  {
 +    return "invalid_data_path";
 +  }
@@ -24379,7 +24392,7 @@ index 00000000..c711045e
 +}  // namespace blender::ba_internal
 diff --git a/source/creator/ba_shim_image.cc b/source/creator/ba_shim_image.cc
 new file mode 100644
-index 00000000..a1857b2e
+index 000000000..a1857b2e6
 --- /dev/null
 +++ b/source/creator/ba_shim_image.cc
 @@ -0,0 +1,114 @@
@@ -24500,7 +24513,7 @@ index 00000000..a1857b2e
 \ No newline at end of file
 diff --git a/source/creator/ba_shim_internal.hh b/source/creator/ba_shim_internal.hh
 new file mode 100644
-index 00000000..5feae6db
+index 000000000..5feae6db2
 --- /dev/null
 +++ b/source/creator/ba_shim_internal.hh
 @@ -0,0 +1,151 @@
@@ -24657,7 +24670,7 @@ index 00000000..5feae6db
 +}  // namespace blender::ba_internal
 diff --git a/source/creator/ba_shim_library.cc b/source/creator/ba_shim_library.cc
 new file mode 100644
-index 00000000..d6d141c8
+index 000000000..f164794ed
 --- /dev/null
 +++ b/source/creator/ba_shim_library.cc
 @@ -0,0 +1,982 @@
@@ -25179,7 +25192,7 @@ index 00000000..d6d141c8
 +std::string idprop_path(const char *name)
 +{
 +  char name_esc[MAX_IDPROP_NAME * 2];
-+  BLI_str_escape(name_esc, name, sizeof(name_esc));
++  BLI_str_escape(MutableCStr(name_esc), name);
 +  return std::string("[\"") + name_esc + "\"]";
 +}
 +
@@ -25364,7 +25377,7 @@ index 00000000..d6d141c8
 +          const bPoseChannel *pchan_reference = BKE_pose_channel_find_name(ob_reference->pose,
 +                                                                           pchan.name);
 +          char name_esc[sizeof(pchan.name) * 2];
-+          BLI_str_escape(name_esc, pchan.name, sizeof(name_esc));
++          BLI_str_escape(MutableCStr(name_esc), pchan.name);
 +          custom_properties_reset(RNA_pointer_create_discrete(id, RNA_PoseBone, &pchan),
 +                                  pchan_reference ? pchan_reference->prop : nullptr,
 +                                  std::string("pose.bones[\"") + name_esc + "\"]",
@@ -25467,7 +25480,7 @@ index 00000000..d6d141c8
 +   * the current directory. */
 +  const bool was_file_relative = BLI_path_abs(filepath_abs, BKE_main_blendfile_path(bmain));
 +  if (!was_file_relative) {
-+    BLI_path_abs_from_cwd(filepath_abs, sizeof(filepath_abs));
++    BLI_path_abs_from_cwd(MutableCStr(filepath_abs));
 +  }
 +
 +  /* Only the action and what it depends on (its slots, the IDs its drivers reference): a
@@ -25645,7 +25658,7 @@ index 00000000..d6d141c8
 +}  // extern "C"
 diff --git a/source/creator/ba_shim_movie.cc b/source/creator/ba_shim_movie.cc
 new file mode 100644
-index 00000000..dce5c967
+index 000000000..dce5c967a
 --- /dev/null
 +++ b/source/creator/ba_shim_movie.cc
 @@ -0,0 +1,397 @@
@@ -26048,7 +26061,7 @@ index 00000000..dce5c967
 +}
 diff --git a/source/creator/ba_shim_nodes.cc b/source/creator/ba_shim_nodes.cc
 new file mode 100644
-index 00000000..9da985ef
+index 000000000..9da985ef5
 --- /dev/null
 +++ b/source/creator/ba_shim_nodes.cc
 @@ -0,0 +1,488 @@
@@ -26542,10 +26555,10 @@ index 00000000..9da985ef
 +}  // extern "C"
 diff --git a/source/creator/ba_shim_reg.cc b/source/creator/ba_shim_reg.cc
 new file mode 100644
-index 00000000..e6228967
+index 000000000..2a2135a3b
 --- /dev/null
 +++ b/source/creator/ba_shim_reg.cc
-@@ -0,0 +1,1179 @@
+@@ -0,0 +1,1178 @@
 +/* SPDX-FileCopyrightText: 2026 Baku contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
 + *
@@ -26603,6 +26616,7 @@ index 00000000..e6228967
 +
 +#include "RNA_access.hh"
 +#include "RNA_define.hh"
++#include "RNA_builder.hh"
 +#include "RNA_enum_types.hh"
 +#include "RNA_prototypes.hh"
 +#include "RNA_types.hh"
@@ -26647,7 +26661,7 @@ index 00000000..e6228967
 +  }
 +}
 +
-+/* PointerRNA property poll (`RNA_def_property_poll_runtime`): `PropPointerPollFunc` takes the
++/* PointerRNA property poll (`PointerPropertyBuilder::poll`): `PropPointerPollFunc` takes the
 + * pointed-to value by value and has no PropertyRNA argument. */
 +bool poll_object_is_camera(PointerRNA * /*ptr*/, const PointerRNA value)
 +{
@@ -26695,53 +26709,33 @@ index 00000000..e6228967
 +  return count;
 +}
 +
-+const EnumPropertyItem *enum_items_thunk(bContext *C,
-+                                         PointerRNA *ptr,
-+                                         PropertyRNA *prop,
-+                                         bool *r_free)
++Span<EnumPropertyItem> enum_items_thunk(bContext *C,
++                                        PointerRNA *ptr,
++                                        PropertyRNA *prop,
++                                        Vector<EnumPropertyItem> &r_items)
 +{
-+  /* The answer is memory Blender's caller frees: this property's item list is not immutable
-+   * storage the adapter can hand out again, because Blender may hold the previous array while a
-+   * later call replaces it. A fresh allocation per call makes *r_free = true honest, and no later
-+   * call can invalidate an array a caller still owns. Everything that yields no items returns the
-+   * static empty list instead of nullptr (RNA asserts on a null item array). */
-+  if (r_free) {
-+    *r_free = false;
-+  }
 +  try {
 +    const auto it = enum_items_adapters().find(prop);
 +    if (it == enum_items_adapters().end() || !it->second->fn) {
-+      return rna_enum_dummy_NULL_items;
++      return {};
 +    }
-+    EnumItemsAdapter &adapter = *it->second;
-+
-+    /* The callback's own free flag is read (its signature takes one) but not acted on: whatever it
-+     * answers, this thunk copies into an allocation of its own and the caller frees that copy. */
 +    uint8_t free_flag = 0;
-+    const BaEnumItem *src = adapter.fn(C, ptr, prop, &free_flag);
++    const BaEnumItem *src = it->second->fn(C, ptr, prop, &free_flag);
 +    if (!src) {
-+      return rna_enum_dummy_NULL_items;
++      return {};
 +    }
++    /* The ABI array includes a sentinel. RNA now borrows a span from caller-owned storage. */
 +    const size_t count = enum_items_count(src);
-+    EnumPropertyItem *items = MEM_new_array_zeroed<EnumPropertyItem>(count + 1, "ba_enum_items");
-+    if (!items) {
-+      return rna_enum_dummy_NULL_items;
-+    }
-+    copy_enum_items(src, items);
-+    if (r_free) {
-+      *r_free = true;
-+    }
-+    return items;
++    r_items.resize(count + 1);
++    copy_enum_items(src, r_items.data());
++    r_items.pop_last();
++    return r_items.as_span();
 +  }
 +  catch (...) {
-+    /* A throwing item function must not unwind into Blender: report "no items", which is a valid
-+     * answer for any enum, and leave the array ownership with the caller. */
-+    if (r_free) {
-+      *r_free = false;
-+    }
-+    return rna_enum_dummy_NULL_items;
++    return {};
 +  }
-+}static_assert(std::is_same_v<decltype(&enum_items_thunk), EnumPropertyItemFunc>);
++}
++static_assert(std::is_same_v<decltype(&enum_items_thunk), EnumPropertyItemFunc>);
 +
 +/* --- Property update (`ba_rna_prop_set_update`) -------------------------------------------- */
 +
@@ -27032,10 +27026,10 @@ index 00000000..e6228967
 +                               const char *name,
 +                               const char *desc)
 +{
-+  StructRNA *srna = RNA_def_struct_ptr(
++  StructRNA *srna = rna::add_struct(
 +      &RNA_blender_rna_get(), identifier, static_cast<StructRNA *>(base_srna));
 +  if (srna && (name || desc)) {
-+    RNA_def_struct_ui_text(srna, name ? name : identifier, desc ? desc : "");
++    rna::StructBuilder(srna).label(name ? name : identifier).description(desc ? desc : "");
 +  }
 +  return srna;
 +}
@@ -27047,10 +27041,11 @@ index 00000000..e6228967
 +                             const char *desc,
 +                             int32_t subtype)
 +{
-+  PropertyRNA *prop = RNA_def_property(srna, id, PROP_BOOLEAN, subtype);
-+  RNA_def_property_boolean_default(prop, def != 0);
-+  RNA_def_property_ui_text(prop, (name && name[0]) ? name : id, desc ? desc : "");
-+  return prop;
++  auto prop = rna::StructBuilder(static_cast<StructRNA *>(srna))
++                  .add_bool(id, PropertySubType(subtype));
++  prop.default_value(def != 0);
++  prop.label((name && name[0]) ? name : id).description(desc ? desc : "");
++  return static_cast<PropertyRNA *>(prop);
 +}
 +
 +BA_API void *ba_rna_def_bool_array(void *srna,
@@ -27061,15 +27056,15 @@ index 00000000..e6228967
 +                                   const char *desc,
 +                                   int32_t subtype)
 +{
-+  PropertyRNA *prop = RNA_def_property(srna, id, PROP_BOOLEAN, subtype);
-+  RNA_def_property_array(prop, len);
++  auto prop = rna::StructBuilder(static_cast<StructRNA *>(srna))
++                  .add_bool_array(id, len, PropertySubType(subtype));
 +  if (defs && len > 0 && len <= 64) {
 +    bool tmp[64];
 +    for (int i = 0; i < len; ++i) tmp[i] = defs[i] != 0;
-+    RNA_def_property_boolean_array_default(prop, tmp);
++    prop.default_value(Span<bool>(tmp, len));
 +  }
-+  RNA_def_property_ui_text(prop, (name && name[0]) ? name : id, desc ? desc : "");
-+  return prop;
++  prop.label((name && name[0]) ? name : id).description(desc ? desc : "");
++  return static_cast<PropertyRNA *>(prop);
 +}
 +
 +BA_API void *ba_rna_def_int(void *srna,
@@ -27084,12 +27079,13 @@ index 00000000..e6228967
 +                            const char *desc,
 +                            int32_t subtype)
 +{
-+  PropertyRNA *prop = RNA_def_property(srna, id, PROP_INT, subtype);
-+  RNA_def_property_int_default(prop, def);
-+  RNA_def_property_range(prop, hmin, hmax);
-+  RNA_def_property_ui_range(prop, std::max(smin, hmin), std::min(smax, hmax), step, 3);
-+  RNA_def_property_ui_text(prop, (name && name[0]) ? name : id, desc ? desc : "");
-+  return prop;
++  auto prop = rna::StructBuilder(static_cast<StructRNA *>(srna))
++                  .add_int(id, PropertySubType(subtype));
++  prop.default_value(def);
++  prop.range(hmin, hmax);
++  prop.soft_range(std::max(smin, hmin), std::min(smax, hmax)).step(step);
++  prop.label((name && name[0]) ? name : id).description(desc ? desc : "");
++  return static_cast<PropertyRNA *>(prop);
 +}
 +
 +BA_API void *ba_rna_def_int_array(void *srna,
@@ -27105,15 +27101,15 @@ index 00000000..e6228967
 +                                  const char *desc,
 +                                  int32_t subtype)
 +{
-+  PropertyRNA *prop = RNA_def_property(srna, id, PROP_INT, subtype);
-+  RNA_def_property_array(prop, len);
++  auto prop = rna::StructBuilder(static_cast<StructRNA *>(srna))
++                  .add_int_array(id, len, PropertySubType(subtype));
 +  if (defs) {
-+    RNA_def_property_int_array_default(prop, defs);
++    prop.default_value(Span<int>(defs, len));
 +  }
-+  RNA_def_property_range(prop, hmin, hmax);
-+  RNA_def_property_ui_range(prop, std::max(smin, hmin), std::min(smax, hmax), step, 3);
-+  RNA_def_property_ui_text(prop, (name && name[0]) ? name : id, desc ? desc : "");
-+  return prop;
++  prop.range(hmin, hmax);
++  prop.soft_range(std::max(smin, hmin), std::min(smax, hmax)).step(step);
++  prop.label((name && name[0]) ? name : id).description(desc ? desc : "");
++  return static_cast<PropertyRNA *>(prop);
 +}
 +
 +BA_API void *ba_rna_def_float(void *srna,
@@ -27129,12 +27125,13 @@ index 00000000..e6228967
 +                              const char *desc,
 +                              int32_t subtype)
 +{
-+  PropertyRNA *prop = RNA_def_property(srna, id, PROP_FLOAT, subtype);
-+  RNA_def_property_float_default(prop, def);
-+  RNA_def_property_range(prop, hmin, hmax);
-+  RNA_def_property_ui_range(prop, std::max(smin, hmin), std::min(smax, hmax), step, prec);
-+  RNA_def_property_ui_text(prop, (name && name[0]) ? name : id, desc ? desc : "");
-+  return prop;
++  auto prop = rna::StructBuilder(static_cast<StructRNA *>(srna))
++                  .add_float(id, PropertySubType(subtype));
++  prop.default_value(def);
++  prop.range(hmin, hmax);
++  prop.soft_range(std::max(smin, hmin), std::min(smax, hmax)).step(step).precision(prec);
++  prop.label((name && name[0]) ? name : id).description(desc ? desc : "");
++  return static_cast<PropertyRNA *>(prop);
 +}
 +
 +BA_API void *ba_rna_def_float_array(void *srna,
@@ -27151,15 +27148,15 @@ index 00000000..e6228967
 +                                    const char *desc,
 +                                    int32_t subtype)
 +{
-+  PropertyRNA *prop = RNA_def_property(srna, id, PROP_FLOAT, subtype);
-+  RNA_def_property_array(prop, len);
++  auto prop = rna::StructBuilder(static_cast<StructRNA *>(srna))
++                  .add_float_array(id, len, PropertySubType(subtype));
 +  if (defs) {
-+    RNA_def_property_float_array_default(prop, defs);
++    prop.default_value(Span<float>(defs, len));
 +  }
-+  RNA_def_property_range(prop, hmin, hmax);
-+  RNA_def_property_ui_range(prop, std::max(smin, hmin), std::min(smax, hmax), step, prec);
-+  RNA_def_property_ui_text(prop, (name && name[0]) ? name : id, desc ? desc : "");
-+  return prop;
++  prop.range(hmin, hmax);
++  prop.soft_range(std::max(smin, hmin), std::min(smax, hmax)).step(step).precision(prec);
++  prop.label((name && name[0]) ? name : id).description(desc ? desc : "");
++  return static_cast<PropertyRNA *>(prop);
 +}
 +
 +BA_API void *ba_rna_def_string(void *srna,
@@ -27170,15 +27167,16 @@ index 00000000..e6228967
 +                               const char *desc,
 +                               int32_t subtype)
 +{
-+  PropertyRNA *prop = RNA_def_property(srna, id, PROP_STRING, subtype);
++  auto prop = rna::StructBuilder(static_cast<StructRNA *>(srna))
++                  .add_string(id, PropertySubType(subtype));
 +  if (maxlen > 0) {
-+    RNA_def_property_string_maxlength(prop, maxlen);
++    prop.maxlength(maxlen);
 +  }
 +  if (def && def[0]) {
-+    RNA_def_property_string_default(prop, def);
++    prop.default_value(def);
 +  }
-+  RNA_def_property_ui_text(prop, (name && name[0]) ? name : id, desc ? desc : "");
-+  return prop;
++  prop.label((name && name[0]) ? name : id).description(desc ? desc : "");
++  return static_cast<PropertyRNA *>(prop);
 +}
 +
 +BA_API void *ba_rna_def_enum(void *srna,
@@ -27198,8 +27196,11 @@ index 00000000..e6228967
 +  copy_enum_items(items, eitems);
 +  const char *ui_name = (name && name[0]) ? name : id;
 +  const char *ui_desc = desc ? desc : "";
-+  return is_flag ? RNA_def_enum_flag(srna, id, eitems, def, ui_name, ui_desc) :
-+                   RNA_def_enum(srna, id, eitems, def, ui_name, ui_desc);
++  rna::StructBuilder owner(static_cast<StructRNA *>(srna));
++  auto prop = is_flag ? owner.add_enum_flag(id) : owner.add_enum(id);
++  prop.items(Span<EnumPropertyItem>(eitems, count)).default_value(def);
++  prop.label(ui_name).description(ui_desc);
++  return static_cast<PropertyRNA *>(prop);
 +}
 +
 +BA_API void *ba_rna_def_enum_dynamic(void *srna,
@@ -27212,14 +27213,15 @@ index 00000000..e6228967
 +{
 +  const char *ui_name = (name && name[0]) ? name : id;
 +  const char *ui_desc = desc ? desc : "";
-+  PropertyRNA *prop = is_flag ?
-+                          RNA_def_enum_flag(srna, id, rna_enum_dummy_NULL_items, def, ui_name, ui_desc) :
-+                          RNA_def_enum(srna, id, rna_enum_dummy_NULL_items, def, ui_name, ui_desc);
++  rna::StructBuilder owner(static_cast<StructRNA *>(srna));
++  auto builder = is_flag ? owner.add_enum_flag(id) : owner.add_enum(id);
++  PropertyRNA *prop = builder.items(rna_enum_dummy_NULL_items).default_value(def)
++                          .label(ui_name).description(ui_desc);
 +  if (items_fn) {
 +    auto adapter = std::make_unique<EnumItemsAdapter>();
 +    adapter->fn = items_fn;
 +    enum_items_adapters()[prop] = std::move(adapter);
-+    RNA_def_property_enum_funcs_runtime(prop, nullptr, nullptr, enum_items_thunk, nullptr, nullptr);
++    builder.items_func(enum_items_thunk);
 +  }
 +  return prop;
 +}
@@ -27232,10 +27234,10 @@ index 00000000..e6228967
 +{
 +  auto *owner = static_cast<StructRNA *>(srna);
 +  auto *ptype = static_cast<StructRNA *>(ptype_srna);
-+  PropertyRNA *prop = RNA_def_pointer_runtime(
-+      owner, id, ptype, (name && name[0]) ? name : id, desc ? desc : "");
++  PropertyRNA *prop = rna::StructBuilder(owner).add_pointer(id).struct_type(ptype)
++                          .label((name && name[0]) ? name : id).description(desc ? desc : "");
 +  if (RNA_struct_idprops_contains_datablock(ptype) && RNA_struct_is_a(owner, RNA_PropertyGroup)) {
-+    RNA_def_struct_flag(owner, STRUCT_CONTAINS_DATABLOCK_IDPROPERTIES);
++    rna::StructBuilder(owner).contains_datablock_idproperties(true);
 +  }
 +  return prop;
 +}
@@ -27243,10 +27245,10 @@ index 00000000..e6228967
 +BA_API void ba_rna_def_pointer_poll_camera(void *prop)
 +{
 +  if (prop) {
-+    /* `RNA_def_property_poll_runtime` takes the poll function type-erased as `const void *`; the
++    /* `PointerPropertyBuilder::poll` takes the poll function type-erased as `const void *`; the
 +     * function itself has `PropPointerPollFunc`'s exact signature (static_assert above). */
-+    RNA_def_property_poll_runtime(static_cast<PropertyRNA *>(prop),
-+                                  reinterpret_cast<const void *>(&poll_object_is_camera));
++    rna::PointerPropertyBuilder(static_cast<PropertyRNA *>(prop))
++        .poll(reinterpret_cast<const void *>(&poll_object_is_camera));
 +  }
 +}
 +
@@ -27258,10 +27260,10 @@ index 00000000..e6228967
 +{
 +  auto *owner = static_cast<StructRNA *>(srna);
 +  auto *ptype = static_cast<StructRNA *>(ptype_srna);
-+  PropertyRNA *prop = RNA_def_collection_runtime(
-+      owner, id, ptype, (name && name[0]) ? name : id, desc ? desc : "");
++  PropertyRNA *prop = rna::StructBuilder(owner).add_collection(id).struct_type(ptype)
++                          .label((name && name[0]) ? name : id).description(desc ? desc : "");
 +  if (RNA_struct_idprops_contains_datablock(ptype) && RNA_struct_is_a(owner, RNA_PropertyGroup)) {
-+    RNA_def_struct_flag(owner, STRUCT_CONTAINS_DATABLOCK_IDPROPERTIES);
++    rna::StructBuilder(owner).contains_datablock_idproperties(true);
 +  }
 +  return prop;
 +}
@@ -27274,16 +27276,26 @@ index 00000000..e6228967
 +{
 +  auto *p = static_cast<PropertyRNA *>(prop);
 +  if (!p) return;
-+  if (add_flags) RNA_def_property_flag(p, PropertyFlag(add_flags));
-+  if (clear_flags) RNA_def_property_clear_flag(p, PropertyFlag(clear_flags));
-+  if (add_override) RNA_def_property_override_flag(p, PropertyOverrideFlag(add_override));
-+  if (clear_override) RNA_def_property_override_clear_flag(p, PropertyOverrideFlag(clear_override));
++  /* The ABI accepts arbitrary flag masks; expose the builder's protected bit operations
++   * locally so RNA still handles the ownership/refcount side effects. */
++  struct Flags : rna::PropertyBuilder {
++    using PropertyBuilder::PropertyBuilder;
++    using PropertyBuilder::flag;
++    using PropertyBuilder::clear_flag;
++    using PropertyBuilder::override_flag;
++    using PropertyBuilder::clear_override_flag;
++  };
++  Flags flags(p);
++  if (add_flags) flags.flag(PropertyFlag(add_flags));
++  if (clear_flags) flags.clear_flag(PropertyFlag(clear_flags));
++  if (add_override) flags.override_flag(PropertyOverrideFlag(add_override));
++  if (clear_override) flags.clear_override_flag(PropertyOverrideFlag(clear_override));
 +}
 +
 +BA_API void ba_rna_prop_set_translation_context(void *prop, const char *ctx)
 +{
 +  if (prop && ctx) {
-+    RNA_def_property_translation_context(static_cast<PropertyRNA *>(prop), ctx);
++    rna::PropertyBuilder(static_cast<PropertyRNA *>(prop)).translation_context(ctx);
 +  }
 +}
 +
@@ -27294,21 +27306,21 @@ index 00000000..e6228967
 +  auto adapter = std::make_unique<PropUpdateAdapter>();
 +  adapter->fn = fn;
 +  prop_update_adapters()[rprop] = std::move(adapter);
-+  RNA_def_property_update_runtime_with_context_and_property(rprop, prop_update_thunk);
++  rna::PropertyBuilder(rprop).update(prop_update_thunk);
 +}
 +
 +BA_API void ba_rna_prop_finalize(void *srna, void *prop)
 +{
 +  if (srna && prop) {
-+    RNA_def_property_duplicate_pointers(srna, static_cast<PropertyRNA *>(prop));
++    RNA_def_property_duplicate_pointers(static_cast<StructRNA *>(srna), static_cast<PropertyRNA *>(prop));
 +  }
 +}
 +
 +BA_API void ba_rna_def_struct_name_prop(void *srna, void *prop)
 +{
 +  if (srna && prop) {
-+    RNA_def_struct_name_property(
-+        static_cast<StructRNA *>(srna), static_cast<PropertyRNA *>(prop), true);
++    rna::StringPropertyBuilder(static_cast<StructRNA *>(srna), nullptr,
++                               static_cast<PropertyRNA *>(prop)).name_property(true);
 +  }
 +}
 +
@@ -27321,7 +27333,7 @@ index 00000000..e6228967
 +    STRNCPY(apt->idname, idname);
 +    BKE_addon_pref_type_add(apt);
 +  }
-+  StructRNA *srna = RNA_def_struct_ptr(&RNA_blender_rna_get(), struct_id, RNA_AddonPreferences);
++  StructRNA *srna = rna::add_struct(&RNA_blender_rna_get(), struct_id, RNA_AddonPreferences);
 +  apt->rna_ext.srna = srna;
 +  RNA_struct_blender_type_set(srna, apt);
 +  BKE_addon_ensure(&U.addons, idname);
@@ -27359,7 +27371,7 @@ index 00000000..e6228967
 +                                                          nullptr;
 +  et->free = desc->free ? engine_free_thunk : nullptr;
 +
-+  et->rna_ext.srna = RNA_def_struct_ptr(&RNA_blender_rna_get(), et->idname, RNA_RenderEngine);
++  et->rna_ext.srna = rna::add_struct(&RNA_blender_rna_get(), et->idname, RNA_RenderEngine);
 +  RNA_struct_blender_type_set(et->rna_ext.srna, et);
 +  RE_engines_register(et);
 +  return et->rna_ext.srna;
@@ -27728,7 +27740,7 @@ index 00000000..e6228967
 \ No newline at end of file
 diff --git a/source/creator/ba_shim_rig.cc b/source/creator/ba_shim_rig.cc
 new file mode 100644
-index 00000000..bbef78dc
+index 000000000..bbef78dcf
 --- /dev/null
 +++ b/source/creator/ba_shim_rig.cc
 @@ -0,0 +1,247 @@
@@ -27981,7 +27993,7 @@ index 00000000..bbef78dc
 +}  // extern "C"
 diff --git a/source/creator/ba_shim_rna.cc b/source/creator/ba_shim_rna.cc
 new file mode 100644
-index 00000000..9bfa1b81
+index 000000000..e6270cf63
 --- /dev/null
 +++ b/source/creator/ba_shim_rna.cc
 @@ -0,0 +1,5517 @@
@@ -28491,12 +28503,12 @@ index 00000000..9bfa1b81
 +  first = true;
 +  if (srna) {
 +    for (StructRNA *s : base_chain(srna)) {
-+      for (const std::unique_ptr<FunctionRNA> &func : RNA_struct_type_functions(s)) {
-+        ss << (first ? "" : ",") << "[" << json_escape(RNA_function_identifier(func.get()))
++      for (FunctionRNA *func : RNA_struct_type_functions(s)) {
++        ss << (first ? "" : ",") << "[" << json_escape(RNA_function_identifier(func))
 +           << ",[";
 +        bool pf = true;
 +        std::string ret;
-+        for (PropertyRNA &parm : *RNA_function_defined_parameters(func.get())) {
++        for (PropertyRNA &parm : *RNA_function_defined_parameters(func)) {
 +          const int pflag = RNA_parameter_flag(&parm);
 +          if (pflag & PARM_OUTPUT) {
 +            ret += output_kind(&parm);
@@ -28508,7 +28520,7 @@ index 00000000..9bfa1b81
 +        }
 +        ss << "],\"" << (ret.empty() ? "-" : ret) << "\"]";
 +        first = false;
-+        ti.funcs.push_back(func.get());
++        ti.funcs.push_back(func);
 +      }
 +    }
 +  }
@@ -28758,7 +28770,7 @@ index 00000000..9bfa1b81
 +  {
 +    return;
 +  }
-+  if (char *name = RNA_struct_name_get_alloc(&item.ptr, nullptr, 0, nullptr)) {
++  if (char *name = RNA_struct_name_get_alloc(&item.ptr, std::nullopt, nullptr)) {
 +    item.name = name;
 +    MEM_delete(name);
 +  }
@@ -28970,7 +28982,7 @@ index 00000000..9bfa1b81
 +          return removed();
 +        }
 +        if (!h->name.empty() && RNA_struct_name_property(np.type)) {
-+          char *name = RNA_struct_name_get_alloc(&np, nullptr, 0, nullptr);
++          char *name = RNA_struct_name_get_alloc(&np, std::nullopt, nullptr);
 +          h->name = name ? name : "";
 +          if (name) {
 +            MEM_delete(name);
@@ -29421,10 +29433,10 @@ index 00000000..9bfa1b81
 +  return loose_handle(RNA_id_pointer_create(id));
 +}
 +
-+/** A driver F-Curve of the ID that matches the path and index, ignoring muted/disabled ones. */
++/** A driver F-Curve of the ID that matches the path and index, ignoring muted ones. */
 +bool driver_fcurve_match(const FCurve &fcu, const std::string &data_path, int index)
 +{
-+  if ((fcu.flag & (FCURVE_MUTED | FCURVE_DISABLED)) != 0 || !fcu.driver) {
++  if ((fcu.flag & FCURVE_MUTED) != 0 || !fcu.driver) {
 +    return false;
 +  }
 +  if (fcu.rna_path() != data_path) {
@@ -29520,7 +29532,7 @@ index 00000000..9bfa1b81
 + * group overrides nothing, so a write over it is no error. */
 +bool anim_fcurve_match(const FCurve &fcu, const std::string &data_path, int index)
 +{
-+  if ((fcu.flag & (FCURVE_MUTED | FCURVE_DISABLED)) != 0 ||
++  if ((fcu.flag & FCURVE_MUTED) != 0 ||
 +      (fcu.grp && (fcu.grp->flag & AGRP_MUTED) != 0))
 +  {
 +    return false;
@@ -33504,7 +33516,7 @@ index 00000000..9bfa1b81
 +}
 diff --git a/source/creator/ba_shim_scene.cc b/source/creator/ba_shim_scene.cc
 new file mode 100644
-index 00000000..51af79fd
+index 000000000..51af79fd6
 --- /dev/null
 +++ b/source/creator/ba_shim_scene.cc
 @@ -0,0 +1,730 @@
@@ -34240,7 +34252,7 @@ index 00000000..51af79fd
 +}  // extern "C"
 diff --git a/source/creator/ba_shim_spatial.cc b/source/creator/ba_shim_spatial.cc
 new file mode 100644
-index 00000000..725344d2
+index 000000000..725344d2a
 --- /dev/null
 +++ b/source/creator/ba_shim_spatial.cc
 @@ -0,0 +1,1067 @@
@@ -35312,10 +35324,10 @@ index 00000000..725344d2
 +
 +}  // namespace blender::ba_internal
 diff --git a/source/creator/creator.cc b/source/creator/creator.cc
-index 4257fd0a..3bf14772 100644
+index baa4dc9f1..90a8de05a 100644
 --- a/source/creator/creator.cc
 +++ b/source/creator/creator.cc
-@@ -58,7 +58,7 @@
+@@ -60,7 +60,7 @@
  #include "BKE_vfont.hh"
  #include "BKE_volume.hh"
  
@@ -35324,7 +35336,7 @@ index 4257fd0a..3bf14772 100644
  #  include "BLI_args.hh"
  #endif
  
-@@ -165,7 +165,7 @@ void gmp_blender_init_allocator()
+@@ -163,7 +163,7 @@ void gmp_blender_init_allocator()
  
  /* When building as a Python module, don't use special argument handling
   * so the module loading logic can control the `argv` & `argc`. */
@@ -35333,7 +35345,7 @@ index 4257fd0a..3bf14772 100644
  #  define USE_WIN32_UNICODE_ARGS
  #endif
  
-@@ -215,7 +215,7 @@ struct CreatorAtExitData_EarlyExit {
+@@ -213,7 +213,7 @@ struct CreatorAtExitData_EarlyExit {
  
  /** Free data on early exit (if Python calls `sys.exit()` while parsing args for eg). */
  struct CreatorAtExitData {
@@ -35342,7 +35354,7 @@ index 4257fd0a..3bf14772 100644
    bArgs *ba;
  #endif
  
-@@ -235,7 +235,7 @@ static void callback_main_atexit(void *user_data)
+@@ -233,7 +233,7 @@ static void callback_main_atexit(void *user_data)
  {
    CreatorAtExitData *app_init_data = static_cast<CreatorAtExitData *>(user_data);
  
@@ -35351,7 +35363,7 @@ index 4257fd0a..3bf14772 100644
    if (app_init_data->ba) {
      BLI_args_destroy(app_init_data->ba);
      app_init_data->ba = nullptr;
-@@ -294,7 +294,26 @@ static void restore_ld_preload()
+@@ -292,7 +292,26 @@ static void restore_ld_preload()
   * See: https://developer.blender.org/docs/handbook/building_blender/python_module/
   * \{ */
  
@@ -35379,7 +35391,7 @@ index 4257fd0a..3bf14772 100644
  static void *main_python_evil_C = nullptr;
  
  /* Called in `bpy_interface.cc` when building as a Python module. */
-@@ -308,7 +327,7 @@ void main_python_exit()
+@@ -306,7 +325,7 @@ void main_python_exit()
  
  /* Rename the `main(..)` function, allowing Python initialization to call it. */
  #  define main blender::main_python_enter
@@ -35388,7 +35400,7 @@ index 4257fd0a..3bf14772 100644
  
  /** \} */
  
-@@ -340,7 +359,7 @@ int main(int argc,
+@@ -338,7 +357,7 @@ int main(int argc,
    using namespace blender;
  
    bContext *C;
@@ -35397,7 +35409,7 @@ index 4257fd0a..3bf14772 100644
    bArgs *ba;
  #endif
  
-@@ -447,7 +466,10 @@ int main(int argc,
+@@ -440,7 +459,10 @@ int main(int argc,
  
    app_init_data_early_exit.C = C;
  
@@ -35409,7 +35421,7 @@ index 4257fd0a..3bf14772 100644
  #  ifdef __APPLE__
    environ = *_NSGetEnviron();
  #  endif
-@@ -470,7 +492,7 @@ int main(int argc,
+@@ -463,7 +485,7 @@ int main(int argc,
  
    main_callback_setup();
  
@@ -35418,7 +35430,7 @@ index 4257fd0a..3bf14772 100644
    /* Patch to ignore argument finder gives us (PID?). */
    if (argc == 2 && STRPREFIX(argv[1], "-psn_")) {
      static char firstfilebuf[512];
-@@ -508,7 +530,7 @@ int main(int argc,
+@@ -502,7 +524,7 @@ int main(int argc,
    BKE_callback_global_init();
  
  /* First test for background-mode (#Global.background). */
@@ -35427,7 +35439,7 @@ index 4257fd0a..3bf14772 100644
    ba = BLI_args_create(argc, argv); /* Skip binary path. */
  
    /* Ensure we free on early exit. */
-@@ -532,7 +554,7 @@ int main(int argc,
+@@ -526,7 +548,7 @@ int main(int argc,
     *
     * Denormal handling is not enabled for the Python module because just writing `import bpy`
     * should not change the result of unrelated computations. */
@@ -35436,7 +35448,7 @@ index 4257fd0a..3bf14772 100644
    const bool use_flush_denormals_to_zero = false;
  #else
    const bool use_flush_denormals_to_zero = true;
-@@ -542,7 +564,7 @@ int main(int argc,
+@@ -536,7 +558,7 @@ int main(int argc,
    /* Initialize FFTW threading support. */
    fftw::initialize_float();
  
@@ -35445,7 +35457,7 @@ index 4257fd0a..3bf14772 100644
    /* The settings pass includes:
     * - Background-mode assignment (#Global.background), checked by other subsystems
     *   which may be skipped in background mode.
-@@ -585,7 +607,7 @@ int main(int argc,
+@@ -579,7 +601,7 @@ int main(int argc,
    BKE_particle_init_rng();
    /* End second initialization. */
  
@@ -35454,7 +35466,7 @@ index 4257fd0a..3bf14772 100644
    /* Python module mode ALWAYS runs in background-mode (for now). */
    G.background = true;
    /* Manually using `--background` also forces the audio device. */
-@@ -605,7 +627,7 @@ int main(int argc,
+@@ -599,7 +621,7 @@ int main(int argc,
  
    BKE_materials_init();
  
@@ -35463,7 +35475,7 @@ index 4257fd0a..3bf14772 100644
    if (G.background == 0) {
      BLI_args_parse(ba, ARG_PASS_SETTINGS_GUI, nullptr, nullptr);
    }
-@@ -614,7 +636,10 @@ int main(int argc,
+@@ -608,7 +630,10 @@ int main(int argc,
  
    WM_init(C, argc, argv);
  
@@ -35475,7 +35487,7 @@ index 4257fd0a..3bf14772 100644
    fprintf(stderr,
            "\n"
            "WARNING: Blender compiled without Python!\n"
-@@ -629,7 +654,7 @@ int main(int argc,
+@@ -623,7 +648,7 @@ int main(int argc,
  #endif
  
  /* OK we are ready for it. */
@@ -35484,7 +35496,7 @@ index 4257fd0a..3bf14772 100644
    /* Handles #ARG_PASS_FINAL. */
    BLI_args_parse(ba, ARG_PASS_FINAL, main_args_handle_load_file, C);
  #endif
-@@ -642,7 +667,7 @@ int main(int argc,
+@@ -636,7 +661,7 @@ int main(int argc,
    BKE_blender_atexit_unregister(callback_main_atexit, &app_init_data);
  
  /* Paranoid, avoid accidental re-use. */
@@ -35493,7 +35505,7 @@ index 4257fd0a..3bf14772 100644
    ba = nullptr;
    (void)ba;
  #endif
-@@ -652,7 +677,7 @@ int main(int argc,
+@@ -646,7 +671,7 @@ int main(int argc,
    (void)argv;
  #endif
  
@@ -35502,7 +35514,7 @@ index 4257fd0a..3bf14772 100644
    if (G.background) {
      int exit_code;
      if (app_state.main_arg_deferred != nullptr) {
-@@ -683,4 +708,4 @@ int main(int argc,
+@@ -677,4 +702,4 @@ int main(int argc,
  
  } /* End of `int main(...)` function. */
  
@@ -35510,7 +35522,7 @@ index 4257fd0a..3bf14772 100644
 +/** \} */
 \ No newline at end of file
 diff --git a/source/creator/symbols_unix.map b/source/creator/symbols_unix.map
-index 6621a9b9..9a674794 100644
+index 6621a9b96..9a6747946 100644
 --- a/source/creator/symbols_unix.map
 +++ b/source/creator/symbols_unix.map
 @@ -7,9 +7,9 @@ global:

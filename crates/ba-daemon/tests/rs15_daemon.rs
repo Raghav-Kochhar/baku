@@ -202,7 +202,7 @@ fn client_scenario(socket: &Path, config_path: &Path) {
         ping["blender_version"]
             .as_str()
             .unwrap_or("")
-            .starts_with("5.3")
+            .starts_with("5.4")
     );
     assert_eq!(
         ping["gpu"],
