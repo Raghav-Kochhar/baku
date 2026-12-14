@@ -47,6 +47,7 @@ pub mod liquid_solver;
 pub mod materials;
 pub mod mc_tables;
 pub mod mesher;
+pub mod sequence;
 pub mod session;
 pub mod shallow_water;
 pub mod sparse_grid;

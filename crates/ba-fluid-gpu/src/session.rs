@@ -176,6 +176,34 @@ impl FluidSession {
         Ok(())
     }
 
+    pub(crate) fn film_config(&self) -> Option<&ThinFilmConfig> {
+        self.thin_film_cfg.as_ref()
+    }
+
+    pub(crate) fn water_config(&self) -> Option<&ShallowWaterConfig> {
+        self.shallow_water_cfg.as_ref()
+    }
+
+    /// Row-major film cells: physical thickness, two tangential fluxes, persistent wet mask.
+    pub fn thin_film_state(&self) -> FluidResult<Vec<[f32; 4]>> {
+        self.thin_film
+            .as_ref()
+            .ok_or_else(|| {
+                FluidError::InvalidState("thin_film requires a stepped film layer".into())
+            })?
+            .read_state()
+    }
+
+    /// Row-major wave cells: depth, X and Y momentum, bed elevation.
+    pub fn shallow_water_state(&self) -> FluidResult<Vec<[f32; 4]>> {
+        self.shallow_water
+            .as_ref()
+            .ok_or_else(|| {
+                FluidError::InvalidState("shallow_water requires a stepped wave layer".into())
+            })?
+            .read_state()
+    }
+
     /// Validate emitters against colliders & each other (CPU-only, zero GPU work).
     ///
     /// Detects:

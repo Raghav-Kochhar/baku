@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{FluidError, FluidResult};
 use crate::gpu_context::GpuContext;
 use crate::mesher::FluidMesh;
+use crate::sequence::Surface;
 
 const WORKGROUP_SIZE: u32 = 128;
 
@@ -43,7 +44,7 @@ const _: () = assert!(size_of::<GpuThinFilmParams>() == 128);
 
 /// Configuration for a 2D GPU thin-film rivulet patch on a planar wall.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ThinFilmConfig {
     /// Grid resolution `[nu, nv]` along `(tangent_u, tangent_v)`.
     pub resolution: [u32; 2],
@@ -552,116 +553,127 @@ impl ThinFilmSolver {
         min_thickness_m: f32,
         visual_thickness_scale: f32,
     ) -> FluidResult<FluidMesh> {
-        let started = Instant::now();
         let state = self.read_state()?;
-        let (du, dv) = self.config.cell_size();
-        let tu = normalize3(self.config.tangent_u, [1.0, 0.0, 0.0]);
-        let tv = normalize3(self.config.tangent_v, [0.0, 0.0, 1.0]);
-        let nw = self.config.normal();
-        let org = self.config.origin;
-        let nu = self.nu as usize;
-        let nv = self.nv as usize;
-        let scale = visual_thickness_scale.max(0.1);
+        Ok(self
+            .config
+            .surface(&state, min_thickness_m, visual_thickness_scale)
+            .mesh)
+    }
+}
 
-        // Identify active quads where any corner exceeds min_thickness_m
-        let mut active_quads: Vec<(usize, usize)> = Vec::new();
-        for v in 0..nv.saturating_sub(1) {
-            for u in 0..nu.saturating_sub(1) {
-                let h00 = state[u + v * nu][0];
-                let h10 = state[(u + 1) + v * nu][0];
-                let h01 = state[u + (v + 1) * nu][0];
-                let h11 = state[(u + 1) + (v + 1) * nu][0];
-                if h00 > min_thickness_m
-                    || h10 > min_thickness_m
-                    || h01 > min_thickness_m
-                    || h11 > min_thickness_m
+impl ThinFilmConfig {
+    /// Tessellation shared by the solver and offline playback. A sample is a pair
+    /// of front/back vertices. Adjacent quads share the pair; diagonal-only
+    /// contact must not share a rim edge (that would make it non-manifold).
+    pub(crate) fn surface(
+        &self,
+        state: &[[f32; 4]],
+        min_thickness_m: f32,
+        visual_thickness_scale: f32,
+    ) -> Surface {
+        let started = Instant::now();
+        let [nu, nv] = self.resolution.map(|n| n as usize);
+        let (du, dv) = self.cell_size();
+        let tu = normalize3(self.tangent_u, [1.0, 0.0, 0.0]);
+        let tv = normalize3(self.tangent_v, [0.0, 0.0, 1.0]);
+        let nw = self.normal();
+        let scale = visual_thickness_scale.max(0.1);
+        let mut active = vec![false; nu * nv];
+        let mut count = 0;
+        for v in 0..nv - 1 {
+            for u in 0..nu - 1 {
+                let i = u + v * nu;
+                if [i, i + 1, i + nu, i + nu + 1]
+                    .iter()
+                    .any(|&j| state[j][0] > min_thickness_m)
                 {
-                    active_quads.push((u, v));
+                    active[i] = true;
+                    count += 1;
                 }
             }
         }
-        if active_quads.is_empty() {
-            return Ok(FluidMesh::default());
+        if count == 0 {
+            return Surface {
+                mesh: FluidMesh::default(),
+                scalars: vec![("thickness", vec![]), ("wet_mask", vec![])],
+            };
         }
-
-        // Map used grid vertices to compact front & back indices so the thin sheet
-        // forms a watertight closed shell (0 open edges!).
-        let mut front_idx = vec![u32::MAX; nu * nv];
-        let mut positions: Vec<[f32; 3]> = Vec::with_capacity(active_quads.len() * 2);
-        let mut normals: Vec<[f32; 3]> = Vec::with_capacity(active_quads.len() * 2);
-        let mut velocities: Vec<[f32; 3]> = Vec::with_capacity(active_quads.len() * 2);
-
-        let sample_h = |u: isize, v: isize| -> f32 {
-            let cu = u.clamp(0, nu as isize - 1) as usize;
-            let cv = v.clamp(0, nv as isize - 1) as usize;
-            let h = state[cu + cv * nu][0].max(0.0);
-            if h > min_thickness_m {
-                (h - min_thickness_m) * scale
-            } else {
-                0.0
-            }
+        // Allow for the outer row and column, so even a solid rectangle
+        // needs no reallocations when its boundary is closed.
+        let capacity = 2 * (count + nu + nv);
+        let mut mesh = FluidMesh {
+            positions: Vec::with_capacity(capacity),
+            normals: Vec::with_capacity(capacity),
+            velocities: Vec::with_capacity(capacity),
+            indices: Vec::with_capacity(6 * capacity),
+            active_cells: count as u32,
+            ..FluidMesh::default()
         };
-
-        let mut ensure_vert = |u: usize, v: usize| -> u32 {
-            let gi = u + v * nu;
-            if front_idx[gi] != u32::MAX {
-                return front_idx[gi];
+        let mut thickness = Vec::with_capacity(capacity);
+        let mut wet = Vec::with_capacity(capacity);
+        let mut front = vec![u32::MAX; nu * nv];
+        // Keep a micron of relief even on dry rim vertices: coincident pairs
+        // would produce zero-area side faces. The attribute is always physical.
+        let height = |i: usize| (state[i][0] * scale).max(1e-6);
+        let mut vertex = |u: usize, v: usize, isolated: bool| {
+            let i = u + v * nu;
+            if !isolated && front[i] != u32::MAX {
+                return front[i];
             }
-            let h = sample_h(u as isize, v as isize);
+            let id = mesh.positions.len() as u32;
+            front[i] = id;
             let um = (u as f32 + 0.5) * du;
             let vm = (v as f32 + 0.5) * dv;
-            let pos = [
-                org[0] + tu[0] * um + tv[0] * vm + nw[0] * h,
-                org[1] + tu[1] * um + tv[1] * vm + nw[1] * h,
-                org[2] + tu[2] * um + tv[2] * vm + nw[2] * h,
-            ];
-            let dh_du = (sample_h(u as isize + 1, v as isize)
-                - sample_h(u as isize - 1, v as isize))
-                / (2.0 * du);
-            let dh_dv = (sample_h(u as isize, v as isize + 1)
-                - sample_h(u as isize, v as isize - 1))
+            let wall: [f32; 3] = std::array::from_fn(|k| self.origin[k] + tu[k] * um + tv[k] * vm);
+            let dh_du =
+                (height(i + usize::from(u + 1 < nu)) - height(i - usize::from(u > 0))) / (2.0 * du);
+            let dh_dv = (height(i + nu * usize::from(v + 1 < nv))
+                - height(i - nu * usize::from(v > 0)))
                 / (2.0 * dv);
-            let n_raw = [
-                nw[0] - dh_du * tu[0] - dh_dv * tv[0],
-                nw[1] - dh_du * tu[1] - dh_dv * tv[1],
-                nw[2] - dh_du * tu[2] - dh_dv * tv[2],
-            ];
-            let st = state[gi];
-            let inv_h = 1.0 / st[0].max(1e-5);
-            let vel = [
-                (tu[0] * st[1] + tv[0] * st[2]) * inv_h,
-                (tu[1] * st[1] + tv[1] * st[2]) * inv_h,
-                (tu[2] * st[1] + tv[2] * st[2]) * inv_h,
-            ];
-            let vi = positions.len() as u32;
-            positions.push(pos);
-            normals.push(normalize3(n_raw, nw));
-            velocities.push(vel);
-            front_idx[gi] = vi;
-            vi
+            let normal = std::array::from_fn(|k| nw[k] - dh_du * tu[k] - dh_dv * tv[k]);
+            let [h, qu, qv, mask] = state[i];
+            let velocity = std::array::from_fn(|k| (tu[k] * qu + tv[k] * qv) / h.max(1e-5));
+            mesh.positions
+                .extend([std::array::from_fn(|k| wall[k] + nw[k] * height(i)), wall]);
+            mesh.normals
+                .extend([normalize3(normal, nw), nw.map(|n| -n)]);
+            mesh.velocities.extend([velocity, [0.0; 3]]);
+            thickness.extend([h; 2]);
+            wet.extend([mask; 2]);
+            id
         };
-
-        let mut indices: Vec<u32> = Vec::with_capacity(active_quads.len() * 6);
-        for &(u, v) in &active_quads {
-            let v00 = ensure_vert(u, v);
-            let v10 = ensure_vert(u + 1, v);
-            let v11 = ensure_vert(u + 1, v + 1);
-            let v01 = ensure_vert(u, v + 1);
-            indices.extend_from_slice(&[v00, v10, v11, v00, v11, v01]);
+        for v in 0..nv - 1 {
+            for u in 0..nu - 1 {
+                let i = u + v * nu;
+                if !active[i] {
+                    continue;
+                }
+                let west = u > 0 && active[i - 1];
+                let south = v > 0 && active[i - nu];
+                let east = active[i + 1];
+                let north = active[i + nu];
+                let a = vertex(u, v, !west && !south);
+                let b = vertex(u + 1, v, !south && !east);
+                let c = vertex(u + 1, v + 1, !east && !north);
+                let d = vertex(u, v + 1, !north && !west);
+                mesh.indices
+                    .extend([a, b, c, a, c, d, a + 1, c + 1, b + 1, a + 1, d + 1, c + 1]);
+                for (p, q, shared) in [(a, b, south), (b, c, east), (c, d, north), (d, a, west)] {
+                    if !shared {
+                        mesh.indices.extend([q, p, p + 1, q, p + 1, q + 1]);
+                    }
+                }
+            }
         }
-
-        Ok(FluidMesh {
-            positions,
-            normals,
-            velocities,
-            indices,
-            active_cells: active_quads.len() as u32,
-            vertex_overflow: false,
-            triangle_overflow: false,
-            extract_ms: started.elapsed().as_secs_f64() * 1000.0,
-        })
+        mesh.extract_ms = started.elapsed().as_secs_f64() * 1000.0;
+        Surface {
+            mesh,
+            scalars: vec![("thickness", thickness), ("wet_mask", wet)],
+        }
     }
+}
 
+impl ThinFilmSolver {
     fn build_params(&self, dt: f32, particle_count: u32, init_pin: bool) -> GpuThinFilmParams {
         let (du, dv) = self.config.cell_size();
         let tu = normalize3(self.config.tangent_u, [1.0, 0.0, 0.0]);

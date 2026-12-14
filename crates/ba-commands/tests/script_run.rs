@@ -56,6 +56,32 @@ fn script_run_calls_commands_reports_calls_and_errors() {
     shared_engine(calls_commands_reports_calls_and_errors);
 }
 
+#[test]
+fn fluid_sequence_calls_resolve_the_effective_script_root_before_solving_or_loading() {
+    shared_engine(|eng| {
+        let mut s = Session::new(eng);
+        let root = tempfile::tempdir().unwrap();
+        // Invalid mode keeps this test GPU-free even if path validation regresses.
+        for code in [
+            "ba.fluid.solve({mode:'invalid',sequence_dir:'../outside'})",
+            "ba.fluid.solve({gpu_fluid:{mode:'invalid',sequence_dir:'../outside'}})",
+            "await ba.bake.physics({kind:'FLUID',solver:'GPU',gpu_fluid:{mode:'invalid',sequence_dir:'../outside'}})",
+            "ba.fluid.load_sequence_frame({object:'M',frame:1,sequence_dir:'../outside',gpu_fluid:{}})",
+            "ba.fluid.import_sequence({sequence_dir:'../outside'})",
+        ] {
+            let error = s
+                .call("script.run", json!({"code":code,"root":root.path()}))
+                .unwrap_err();
+            assert!(
+                error.message.contains("root") && error.message.contains("../outside"),
+                "{code}: {error:?}"
+            );
+        }
+        let error = s.call("script.run", json!({"code":"ba.fluid.solve({sequence_dir:'.baku/extensions/cache',mode:'invalid'})","root":root.path()})).unwrap_err();
+        assert!(error.message.contains("read-only"), "{error:?}");
+    });
+}
+
 fn calls_commands_reports_calls_and_errors(eng: &BlenderEngine) {
     let mut s = Session::new(eng);
 

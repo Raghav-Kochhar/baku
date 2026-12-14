@@ -868,6 +868,17 @@ pub fn budget_expired() -> bool {
 #[cfg(feature = "script")]
 pub(crate) use vm::{KeptPixels, keep_unsaved_pixels, restore_unsaved_pixels};
 
+/// GPU bakes reached through ba.bake.physics use the same run roots as ba.fluid.
+#[cfg(feature = "script")]
+pub(crate) use vm::resolved_cache_dirs;
+
+#[cfg(not(feature = "script"))]
+pub(crate) fn resolved_cache_dirs(
+    _params: &Value,
+) -> Result<super::fluid_gpu::CacheDirs, CommandError> {
+    Ok(super::fluid_gpu::CacheDirs::default())
+}
+
 /// A build without the VM runs no program, so no rollback needs the pixels; the type exists so
 /// `session.open`'s transaction compiles and keeps its shape.
 #[cfg(not(feature = "script"))]
@@ -1702,7 +1713,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
     /// The builtins are module sources like a program's own modules: each run evaluates them
     /// once, so their caches (`__T`, `__WC`) start empty and nothing here clears them. Clearing
     /// them after the modules' top levels ran would orphan every wrapper a module made there.
-    pub(super) const STUB: &str = r#"import * as __ba_bpy from "bpy"; import * as __ba_mathutils from "mathutils"; for (const [__ba_name, __ba_value] of [["D", __ba_bpy.data], ["C", __ba_bpy.context], ["bpy", __ba_bpy.default], ["mathutils", __ba_mathutils.default], ["Vector", __ba_mathutils.Vector], ["Matrix", __ba_mathutils.Matrix], ["Euler", __ba_mathutils.Euler], ["Quaternion", __ba_mathutils.Quaternion], ["Color", __ba_mathutils.Color]]) { __rna.global(__ba_name, __ba_value); } ba.extensions = Object.freeze({ list: (o) => __ext.list(o), describe: (s, o) => __ext.describe(s, o), load: async (s) => { if (typeof s !== "string" || !s.startsWith("ext:")) throw new TypeError("ba.extensions.load: expected ext:<32hex>"); return await import(s); }, use: async (p) => { if (!p || typeof p !== "object" || typeof p.module !== "string" || !p.module.startsWith("ext:")) throw new TypeError("ba.extensions.use: expected {module:'ext:<32hex>',input}"); const m = await import(p.module); return await m.submit(p.input); } }); ba.fluid = Object.freeze({ solve: (cfg) => __fluid.solve(cfg), presets: () => __fluid.presets(), shaderPreset: (name) => __fluid.shaderPreset(name) }); __rna.global("globalThis", __rna.hi(Object.prototype, __rna.gget, __rna.gset));"#;
+    pub(super) const STUB: &str = r#"import * as __ba_bpy from "bpy"; import * as __ba_mathutils from "mathutils"; for (const [__ba_name, __ba_value] of [["D", __ba_bpy.data], ["C", __ba_bpy.context], ["bpy", __ba_bpy.default], ["mathutils", __ba_mathutils.default], ["Vector", __ba_mathutils.Vector], ["Matrix", __ba_mathutils.Matrix], ["Euler", __ba_mathutils.Euler], ["Quaternion", __ba_mathutils.Quaternion], ["Color", __ba_mathutils.Color]]) { __rna.global(__ba_name, __ba_value); } ba.extensions = Object.freeze({ list: (o) => __ext.list(o), describe: (s, o) => __ext.describe(s, o), load: async (s) => { if (typeof s !== "string" || !s.startsWith("ext:")) throw new TypeError("ba.extensions.load: expected ext:<32hex>"); return await import(s); }, use: async (p) => { if (!p || typeof p !== "object" || typeof p.module !== "string" || !p.module.startsWith("ext:")) throw new TypeError("ba.extensions.use: expected {module:'ext:<32hex>',input}"); const m = await import(p.module); return await m.submit(p.input); } }); ba.fluid = Object.freeze({ solve: (cfg) => __fluid.solve(cfg), load_sequence_frame: (cfg) => __fluid.solve({...cfg, action:'load_sequence_frame'}), import_sequence: (cfg) => __fluid.solve({...cfg, action:'import_sequence'}), presets: () => __fluid.presets(), shaderPreset: (name) => __fluid.shaderPreset(name) }); __rna.global("globalThis", __rna.hi(Object.prototype, __rna.gget, __rna.gset));"#;
 
     /// fs, made by "bpy" (the first module a run evaluates, before any import binds fs): reading a
     /// member fs does not have throws a TypeError naming its methods, at the read, and for an append
@@ -3708,7 +3719,12 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
             // `ba.fluid.solve({scene: "blood"})`) is a bake, so it takes the write preparation
             // (mirror invalidation, the rollback image, the `changed` digest) and rolls the scene
             // back atomically if it fails.
-            let action = params.get("action").and_then(Value::as_str);
+            let action = params.get("action").and_then(Value::as_str).map(str::trim);
+            let command = match action {
+                Some("load_sequence_frame") => "fluid.load_sequence_frame",
+                Some("import_sequence") => "fluid.import_sequence",
+                _ => "fluid.solve",
+            };
             let bake = !matches!(
                 action,
                 Some("presets" | "list_presets" | "shader_preset" | "preset" | "material")
@@ -3742,7 +3758,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                     record(stats, "fluid.solve", &result, location, started);
                     result
                 });
-                return fluid_host_result(result);
+                return fluid_host_result(command, result);
             }
             // Not inside with_session: prepare reaches the run the same way, and the cache
             // directories are resolved against the run's fs roots first (both the flat
@@ -3768,15 +3784,16 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                         let uploaded = uploaded_frames(&result);
                         if uploaded {
                             ctx.state.dirty = true;
+                            crate::eval::mark(ctx.state, Pending::Tagged);
                         }
                         rna::sync(uploaded);
                         result
                     }
                 };
-                record(stats, "fluid.solve", &result, location, started);
+                record(stats, command, &result, location, started);
                 result
             });
-            fluid_host_result(result)
+            fluid_host_result(command, result)
         });
         HostValue::Object(vec![
             ("solve".into(), HostValue::Function(solve)),
@@ -3807,7 +3824,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         if !policy.confined() && policy.fs.root.is_none() {
             return None;
         }
-        for key in ["vdb_dir", "bfluid_dir"] {
+        for key in ["vdb_dir", "bfluid_dir", "sequence_dir"] {
             let Some(dir) = params.get(key).and_then(Value::as_str) else {
                 continue;
             };
@@ -3820,14 +3837,16 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
 
     /// The bake's cache directories, resolved against the run's fs roots.
     ///
-    /// A solve writes frame files into `vdb_dir` / `bfluid_dir`, so a run with a root
+    /// A solve writes frame files into `sequence_dir` / `vdb_dir` / `bfluid_dir`, so a run with a root
     /// resolves them under it exactly as `fs.write` does (a relative path resolves under
     /// the root, an absolute one must be inside it) instead of leaving a relative path to
     /// the solver's own .blend-relative handling. Both the flat
     /// `ba.fluid.solve({vdb_dir})` form and the nested `{gpu_fluid: {vdb_dir}}` form
     /// name the same directory. A run without a root keeps the session's path handling,
     /// exactly as its ba commands do.
-    fn resolved_cache_dirs(params: &Value) -> Result<fluid_gpu::CacheDirs, CommandError> {
+    pub(crate) fn resolved_cache_dirs(
+        params: &Value,
+    ) -> Result<fluid_gpu::CacheDirs, CommandError> {
         let mut dirs = fluid_gpu::CacheDirs::default();
         let Some(policy) = policy() else {
             return Ok(dirs);
@@ -3837,7 +3856,15 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         }
         // The effective configuration is the whole solve: `gpu_fluid` when the call has
         // one, else the flat parameters, exactly as `run_gpu_fluid_script` reads them.
-        let effective = match params.get("gpu_fluid").and_then(Value::as_object) {
+        let reading = matches!(
+            params.get("action").and_then(Value::as_str).map(str::trim),
+            Some("load_sequence_frame" | "import_sequence")
+        );
+        let nested = params
+            .get("gpu_fluid")
+            .and_then(Value::as_object)
+            .filter(|_| !reading);
+        let effective = match nested {
             Some(nested) => nested,
             None => match params.as_object() {
                 Some(flat) => flat,
@@ -3847,6 +3874,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         for (key, slot) in [
             ("vdb_dir", &mut dirs.vdb_dir),
             ("bfluid_dir", &mut dirs.bfluid_dir),
+            ("sequence_dir", &mut dirs.sequence_dir),
         ] {
             let Some(raw) = effective
                 .get(key)
@@ -3856,15 +3884,19 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
             else {
                 continue;
             };
-            let resolved = policy.fs.resolve("write", raw, true).map_err(|message| {
+            let op = if reading { "read" } else { "write" };
+            let resolved = policy.fs.resolve(op, raw, !reading).map_err(|message| {
                 CommandError::new(
                     ErrorCode::ValidationError,
                     format!("fluid.solve {key} '{raw}': {message}"),
                 )
                 .with_hint(
-                    "Pass a cache directory under script.run root (a relative path resolves under it), or bake through bake.physics.",
+                    "Pass a cache directory under script.run root (a relative path resolves under it).",
                 )
             })?;
+            if !reading {
+                policy.fs.check_cache_dir(raw, &resolved)?;
+            }
             *slot = Some(resolved);
         }
         Ok(dirs)
@@ -3872,12 +3904,12 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
 
     /// A `ba.fluid.solve` reply: the value, an interrupt for a cancelled bake, the
     /// SCRIPT_ERROR form of any other failure, or the error for a run that is over.
-    fn fluid_host_result(result: Option<Result<Value, CommandError>>) -> HostResult {
+    fn fluid_host_result(command: &str, result: Option<Result<Value, CommandError>>) -> HostResult {
         match result {
             Some(Ok(value)) => Ok(HostValue::from_json(&value)),
             Some(Err(error)) if error.code == ErrorCode::JobCancelled => Err(HostValue::Interrupt),
-            Some(Err(error)) => Err(error_value("fluid.solve", &error)),
-            None => Err(not_serving("fluid.solve")),
+            Some(Err(error)) => Err(error_value(command, &error)),
+            None => Err(not_serving(command)),
         }
     }
 
@@ -3885,10 +3917,15 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
     /// preset lookup and a bake that only wrote caches leave at zero.
     fn uploaded_frames(result: &Result<Value, CommandError>) -> bool {
         result.as_ref().is_ok_and(|value| {
-            value
-                .pointer("/gpu_fluid/mesh/frames")
-                .and_then(Value::as_u64)
-                .is_some_and(|frames| frames > 0)
+            value.get("collection").is_some_and(Value::is_string)
+                || value
+                    .pointer("/gpu_fluid/collection")
+                    .is_some_and(Value::is_string)
+                || value
+                    .pointer("/gpu_fluid/mesh/uploads")
+                    .or_else(|| value.get("uploads"))
+                    .and_then(Value::as_u64)
+                    .is_some_and(|frames| frames > 0)
         })
     }
 

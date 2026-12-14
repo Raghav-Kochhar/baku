@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{FluidError, FluidResult};
 use crate::gpu_context::GpuContext;
 use crate::mesher::FluidMesh;
+use crate::sequence::Surface;
 
 const WORKGROUP_SIZE: u32 = 128;
 
@@ -32,7 +33,7 @@ const _: () = assert!(size_of::<GpuShallowWaterParams>() == 80);
 
 /// Configuration for a 2D GPU shallow-water wave/wake patch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct ShallowWaterConfig {
     pub resolution: [u32; 2],
     pub origin_xy: [f32; 2],
@@ -398,11 +399,20 @@ impl ShallowWaterSolver {
 
     /// Extract a smooth displaced wave surface mesh with analytical normals and velocities.
     pub fn extract_mesh(&self) -> FluidResult<FluidMesh> {
-        let started = Instant::now();
         let state = self.read_state()?;
-        let (dx, dy) = self.config.cell_size();
-        let nx = self.nx as usize;
-        let ny = self.ny as usize;
+        Ok(self.config.surface(&state).mesh)
+    }
+}
+
+impl ShallowWaterConfig {
+    /// Keep the exact same displacement, normals and point attributes when
+    /// loading the regular grid on a machine without a GPU.
+    pub(crate) fn surface(&self, state: &[[f32; 4]]) -> Surface {
+        let started = Instant::now();
+        let (dx, dy) = self.cell_size();
+        let [nx, ny] = self.resolution.map(|n| n as usize);
+        let mut heights = Vec::with_capacity(nx * ny);
+        let mut foam = Vec::with_capacity(nx * ny);
 
         let eta = |x: isize, y: isize| -> f32 {
             let cx = x.clamp(0, nx as isize - 1) as usize;
@@ -415,12 +425,17 @@ impl ShallowWaterSolver {
         let mut normals = Vec::with_capacity(nx * ny);
         let mut velocities = Vec::with_capacity(nx * ny);
         for y in 0..ny {
-            let wy = self.config.origin_xy[1] + (y as f32 + 0.5) * dy;
+            let wy = self.origin_xy[1] + (y as f32 + 0.5) * dy;
             for x in 0..nx {
-                let wx = self.config.origin_xy[0] + (x as f32 + 0.5) * dx;
+                let wx = self.origin_xy[0] + (x as f32 + 0.5) * dx;
                 let s = state[x + y * nx];
                 let z = s[0] + s[3];
                 positions.push([wx, wy, z]);
+                // Positive free-surface elevation relative to undisturbed
+                // water. A crest 10% of the local rest depth is full white.
+                let height = z - self.surface_z;
+                heights.push(height);
+                foam.push((height / (0.1 * self.base_depth_m)).clamp(0.0, 1.0));
 
                 let dz_dx = (eta(x as isize + 1, y as isize) - eta(x as isize - 1, y as isize))
                     / (2.0 * dx);
@@ -445,7 +460,7 @@ impl ShallowWaterSolver {
             }
         }
 
-        Ok(FluidMesh {
+        let mesh = FluidMesh {
             positions,
             normals,
             velocities,
@@ -454,7 +469,11 @@ impl ShallowWaterSolver {
             vertex_overflow: false,
             triangle_overflow: false,
             extract_ms: started.elapsed().as_secs_f64() * 1000.0,
-        })
+        };
+        Surface {
+            mesh,
+            scalars: vec![("height", heights), ("foam", foam)],
+        }
     }
 }
 

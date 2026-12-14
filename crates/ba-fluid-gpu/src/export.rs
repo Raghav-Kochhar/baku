@@ -56,8 +56,6 @@ pub const BFLUID_WHITEWATER_STRIDE: usize = 48;
 
 /// Bytes of position/normal/velocity data stored per vertex (3 floats each).
 const VERTEX_STRIDE: usize = 36;
-/// Bytes of one `f32`.
-const FLOAT_BYTES: usize = 4;
 /// Bytes of one `u32` triangle index.
 const INDEX_STRIDE: usize = 4;
 
@@ -73,6 +71,16 @@ fn whitewater_kind_is_valid(kind: f32) -> bool {
 /// Shorthand for a geometry/format failure.
 fn invalid_geometry<T>(message: impl Into<String>) -> FluidResult<T> {
     Err(FluidError::InvalidGeometry(message.into()))
+}
+
+/// A single vectorizable reduction on the hot path; find the bad component
+/// for diagnostics only if a column actually contains a NaN or infinity.
+pub(crate) fn all_finite(values: &[f32]) -> bool {
+    let mut finite = true;
+    for &value in values {
+        finite &= value.is_finite();
+    }
+    finite
 }
 
 /// Validate a mesher mesh before export.
@@ -103,36 +111,33 @@ pub fn validate_mesh(mesh: &FluidMesh) -> FluidResult<()> {
         ));
     }
 
-    for (index, ((position, normal), velocity)) in mesh
-        .positions
-        .iter()
-        .zip(&mesh.normals)
-        .zip(&mesh.velocities)
-        .enumerate()
-    {
-        let fields: [(&str, &[f32; 3]); 3] = [
-            ("position", position),
-            ("normal", normal),
-            ("velocity", velocity),
-        ];
-        for (name, lanes) in fields {
-            if let Some(lane) = lanes.iter().position(|component| !component.is_finite()) {
-                return invalid_geometry(format!(
-                    "mesh vertex {index} {name} component {lane} is not finite ({})",
-                    lanes[lane]
-                ));
-            }
+    for (name, values) in [
+        ("position", mesh.positions.as_flattened()),
+        ("normal", mesh.normals.as_flattened()),
+        ("velocity", mesh.velocities.as_flattened()),
+    ] {
+        if !all_finite(values) {
+            let i = values.iter().position(|v| !v.is_finite()).unwrap();
+            return invalid_geometry(format!(
+                "mesh vertex {} {name} component {} is not finite ({})",
+                i / 3,
+                i % 3,
+                values[i]
+            ));
         }
     }
 
-    for (triangle, corners) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
-        for (corner, &index) in corners.iter().enumerate() {
-            if index as usize >= vertex_count {
-                return invalid_geometry(format!(
-                    "mesh triangle {triangle} corner {corner} indexes vertex {index}, but only {vertex_count} vertices exist"
-                ));
-            }
-        }
+    if let Some(i) = mesh
+        .indices
+        .iter()
+        .position(|&v| v as usize >= vertex_count)
+    {
+        return invalid_geometry(format!(
+            "mesh triangle {} corner {} indexes vertex {}, but only {vertex_count} vertices exist",
+            i / 3,
+            i % 3,
+            mesh.indices[i]
+        ));
     }
 
     Ok(())
@@ -161,16 +166,16 @@ fn push_f32(out: &mut Vec<u8>, value: f32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-fn push_vec4(out: &mut Vec<u8>, lanes: &[f32; 4]) {
-    for &lane in lanes {
-        push_f32(out, lane);
+/// All .bfluid columns consist of consecutive 32-bit words. Bulk-copying on
+/// little-endian hosts avoids a per-component encode/decode loop for every
+/// vertex and whitewater particle without changing a byte of the v1 format.
+fn push_column<T: bytemuck::Pod>(out: &mut Vec<u8>, items: &[T]) {
+    #[cfg(target_endian = "little")]
+    out.extend_from_slice(bytemuck::cast_slice(items));
+    #[cfg(target_endian = "big")]
+    for &word in bytemuck::cast_slice::<T, u32>(items) {
+        push_u32(out, word);
     }
-}
-
-fn push_whitewater(out: &mut Vec<u8>, particle: &GpuWhitewater) {
-    push_vec4(out, &particle.pos_life);
-    push_vec4(out, &particle.vel_kind);
-    push_vec4(out, &particle.meta);
 }
 
 /// Reject non-finite lanes and unknown whitewater kinds before encoding.
@@ -278,27 +283,11 @@ pub fn write_bfluid_bytes(frame: &BfluidFrame) -> FluidResult<Vec<u8>> {
     push_u32(&mut out, index_count);
     push_u32(&mut out, whitewater_count);
 
-    for position in &frame.mesh.positions {
-        for &lane in position {
-            push_f32(&mut out, lane);
-        }
-    }
-    for normal in &frame.mesh.normals {
-        for &lane in normal {
-            push_f32(&mut out, lane);
-        }
-    }
-    for velocity in &frame.mesh.velocities {
-        for &lane in velocity {
-            push_f32(&mut out, lane);
-        }
-    }
-    for &index in &frame.mesh.indices {
-        push_u32(&mut out, index);
-    }
-    for particle in &frame.whitewater {
-        push_whitewater(&mut out, particle);
-    }
+    push_column(&mut out, &frame.mesh.positions);
+    push_column(&mut out, &frame.mesh.normals);
+    push_column(&mut out, &frame.mesh.velocities);
+    push_column(&mut out, &frame.mesh.indices);
+    push_column(&mut out, &frame.whitewater);
 
     debug_assert_eq!(out.len(), total);
     Ok(out)
@@ -342,39 +331,19 @@ impl<'a> ByteReader<'a> {
         Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     }
 
-    fn f32(&mut self) -> FluidResult<f32> {
-        let bytes = self.take(FLOAT_BYTES)?;
-        Ok(f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    }
-
-    fn vec3(&mut self, field: &'static str) -> FluidResult<[f32; 3]> {
-        let start = self.offset;
-        let mut lanes = [0.0f32; 3];
-        for lane in &mut lanes {
-            *lane = self.f32()?;
+    fn column<T: bytemuck::Pod>(&mut self, count: usize) -> FluidResult<Vec<T>> {
+        let len = count
+            .checked_mul(size_of::<T>())
+            .ok_or_else(|| FluidError::InvalidGeometry(".bfluid column size overflow".into()))?;
+        let src = self.take(len)?;
+        // The byte buffer passed by a caller need not be aligned.
+        let mut column = vec![T::zeroed(); count];
+        bytemuck::cast_slice_mut(&mut column).copy_from_slice(src);
+        #[cfg(target_endian = "big")]
+        for word in bytemuck::cast_slice_mut::<T, u32>(&mut column) {
+            *word = u32::from_le(*word);
         }
-        if let Some(component) = lanes.iter().position(|value| !value.is_finite()) {
-            return invalid_geometry(format!(
-                ".bfluid {field} component {component} at byte {start} is not finite ({})",
-                lanes[component]
-            ));
-        }
-        Ok(lanes)
-    }
-
-    fn vec4(&mut self, field: &'static str) -> FluidResult<[f32; 4]> {
-        let start = self.offset;
-        let mut lanes = [0.0f32; 4];
-        for lane in &mut lanes {
-            *lane = self.f32()?;
-        }
-        if let Some(component) = lanes.iter().position(|value| !value.is_finite()) {
-            return invalid_geometry(format!(
-                ".bfluid {field} component {component} at byte {start} is not finite ({})",
-                lanes[component]
-            ));
-        }
-        Ok(lanes)
+        Ok(column)
     }
 }
 
@@ -429,66 +398,20 @@ pub fn read_bfluid_bytes(bytes: &[u8]) -> FluidResult<BfluidFrame> {
     let index_count = index_count_u32 as usize;
     let whitewater_count = whitewater_count_u32 as usize;
 
-    let mut positions = Vec::with_capacity(vertex_count);
-    for _ in 0..vertex_count {
-        positions.push(reader.vec3("position")?);
-    }
-    let mut normals = Vec::with_capacity(vertex_count);
-    for _ in 0..vertex_count {
-        normals.push(reader.vec3("normal")?);
-    }
-    let mut velocities = Vec::with_capacity(vertex_count);
-    for _ in 0..vertex_count {
-        velocities.push(reader.vec3("velocity")?);
-    }
-
-    let mut indices = Vec::with_capacity(index_count);
-    for triangle in 0..index_count / 3 {
-        for corner in 0..3 {
-            let index = reader.u32()?;
-            if index as usize >= vertex_count {
-                return invalid_geometry(format!(
-                    ".bfluid frame {frame_index} triangle {triangle} corner {corner} indexes vertex {index}, but only {vertex_count} vertices exist"
-                ));
-            }
-            indices.push(index);
-        }
-    }
-
-    let mut whitewater = Vec::with_capacity(whitewater_count);
-    for particle in 0..whitewater_count {
-        let pos_life = reader.vec4("whitewater position/lifetime")?;
-        let vel_kind = reader.vec4("whitewater velocity/kind")?;
-        let meta = reader.vec4("whitewater metadata")?;
-        if !whitewater_kind_is_valid(vel_kind[3]) {
-            return invalid_geometry(format!(
-                ".bfluid frame {frame_index} whitewater particle {particle} has kind {}, expected 0 (spray), 1 (foam) or 2 (bubble)",
-                vel_kind[3]
-            ));
-        }
-        whitewater.push(GpuWhitewater {
-            pos_life,
-            vel_kind,
-            meta,
-        });
-    }
-
-    if reader.remaining() != 0 {
-        return invalid_geometry(format!(
-            ".bfluid frame {frame_index} has {} unread trailing bytes",
-            reader.remaining()
-        ));
-    }
-
+    let mesh = FluidMesh {
+        positions: reader.column(vertex_count)?,
+        normals: reader.column(vertex_count)?,
+        velocities: reader.column(vertex_count)?,
+        indices: reader.column(index_count)?,
+        ..FluidMesh::default()
+    };
+    validate_mesh(&mesh)?;
+    let whitewater = reader.column::<GpuWhitewater>(whitewater_count)?;
+    validate_whitewater(&whitewater)?;
+    debug_assert_eq!(reader.remaining(), 0);
     Ok(BfluidFrame {
         frame: frame_index,
-        mesh: FluidMesh {
-            positions,
-            normals,
-            velocities,
-            indices,
-            ..FluidMesh::default()
-        },
+        mesh,
         whitewater,
     })
 }
@@ -551,6 +474,15 @@ const PLY_PROPERTIES: [&str; 9] = ["x", "y", "z", "nx", "ny", "nz", "vx", "vy", 
 /// Blender, Houdini and MeshLab read this directly; the velocity property lets
 /// Cycles reconstruct motion blur without a sidecar cache.
 pub fn write_ply_file(path: &Path, mesh: &FluidMesh) -> FluidResult<usize> {
+    write_ply_columns(path, mesh, &[])
+}
+
+/// The layered writer also carries the scalar attributes into a PLY sidecar.
+pub(crate) fn write_ply_columns(
+    path: &Path,
+    mesh: &FluidMesh,
+    columns: &[(&str, Vec<f32>)],
+) -> FluidResult<usize> {
     validate_mesh(mesh)?;
 
     let vertex_count = u32::try_from(mesh.positions.len()).map_err(|_| {
@@ -574,16 +506,24 @@ pub fn write_ply_file(path: &Path, mesh: &FluidMesh) -> FluidResult<usize> {
     for name in PLY_PROPERTIES {
         header.push_str(&format!("property float {name}\n"));
     }
+    for (name, values) in columns {
+        if values.len() != mesh.vertex_count() || !values.iter().all(|v| v.is_finite()) {
+            return invalid_geometry(format!("invalid PLY column {name}"));
+        }
+        header.push_str(&format!("property float {name}\n"));
+    }
     header.push_str(&format!("element face {face_count}\n"));
     header.push_str("property list uchar int vertex_indices\n");
     header.push_str("end_header\n");
 
-    let mut vertex_bytes = Vec::with_capacity(mesh.positions.len().saturating_mul(VERTEX_STRIDE));
-    for ((position, normal), velocity) in mesh
+    let stride = VERTEX_STRIDE + columns.len() * size_of::<f32>();
+    let mut vertex_bytes = Vec::with_capacity(mesh.positions.len().saturating_mul(stride));
+    for (i, ((position, normal), velocity)) in mesh
         .positions
         .iter()
         .zip(&mesh.normals)
         .zip(&mesh.velocities)
+        .enumerate()
     {
         for lane in [
             position[0],
@@ -597,6 +537,9 @@ pub fn write_ply_file(path: &Path, mesh: &FluidMesh) -> FluidResult<usize> {
             velocity[2],
         ] {
             push_f32(&mut vertex_bytes, lane);
+        }
+        for (_, values) in columns {
+            push_f32(&mut vertex_bytes, values[i]);
         }
     }
 

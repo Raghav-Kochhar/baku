@@ -69,6 +69,8 @@ return {result, result_file, truncated, warnings, problems};
 - **fs** has `read`, `write`, `list`, `exists` and `stat`, and reads and writes text only under `--root` (and reads the module paths). To append: `fs.write(p, (fs.exists(p) ? fs.read(p) : '') + row)`.
 - **Memory defaults:** `--max_objects` 2M live JS objects, `--max_strings` 4M live strings, `--max_array_length` 64M elements per array (a 4K RGBA image's pixels) (typed too; exceeding it throws `RangeError`). Raise the limit you hit separately from `--max_heap_mb` (1024 MiB). For dense meshes use `await bulk.mesh_upload({object: ob.name, positions, face_vertices, face_sizes})`: the mesh object's name, a `Float32Array` and two `Int32Array`s.
 
+- **Animated liquids:** `ba.fluid.solve({scenario:"wall_splat_rivulets",frames:24,sequence_dir:"splat"})` makes a keyed Blender collection for `render.sequence` (3D liquid + thin film; `lake_splash` and `swamp_plunge` add waves). Use `ba.fluid.import_sequence({sequence_dir})` for a `ba fluid solve --out-dir` cache, or `ba.fluid.load_sequence_frame({sequence_dir,layer:"liquid",frame:8,object:"Splash"})` for a single mesh. See `ba_describe {topic:"physics"}`.
+
 ## Renders
 
 - Engines are `C.scene.render.engine = 'BLENDER_EEVEE'` (samples: `C.scene.eevee.taa_render_samples`) or `'CYCLES'` (`C.scene.cycles.samples`).

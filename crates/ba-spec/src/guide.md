@@ -214,7 +214,15 @@ physics
   Turn-1 rule: ALWAYS start from a high-level scenario (scenario: "wall_splat_rivulets" | "lake_splash" |
   "swamp_plunge" | "blood_spray" | "fireball" | "smoke_plume") or 1 clean connected emitter strictly OUTSIDE
   all solid colliders — NEVER stack overlapping spheres or spawn inside a wall (fails closed with fix_hint).
-  gpu_fluid: scenario, mode, preset, resolution, domain_min/max, emitters, gas_emitters, colliders, vdb_dir.
+  const take = ba.fluid.solve({scenario:"wall_splat_rivulets",frames:24,sequence_dir:"splat"});
+  Now render the range with render.sequence. Multi-frame layered or sequence_dir solves create a
+  keyed collection (output_object, default FluidGPU); save the .blend for self-contained playback.
+  take.gpu_fluid.layers lists the sampled tracks. liquid: .bfluid mesh + velocity and whitewater;
+  thin_film: closed rivulets with thickness (m) and wet_mask; shallow_water: waves with height (m)
+  and foam crest mask. Both .ba_mseq grids rebuild smooth meshes. Gas: vdb_dir for .vdb volumes.
+  ba fluid solve --scene lake_splash --out-dir /abs/lake → ba.fluid.import_sequence({sequence_dir:"/abs/lake"}).
+  Seek one mesh: ba.fluid.load_sequence_frame({object:"Wave",sequence_dir:"/abs/lake",layer:"shallow_water",frame:8}).
+  See bake.physics (full) for layers, preroll, stride, materials and playback. No JS mesh arrays needed.
 
 CLI
 ```js

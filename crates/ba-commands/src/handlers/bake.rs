@@ -1598,7 +1598,7 @@ pub fn handle_physics(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Va
             frame_end,
             &gpu_fluid,
             request.overwrite,
-            &super::fluid_gpu::CacheDirs::default(),
+            &super::script::resolved_cache_dirs(params)?,
         );
     }
     let keyed_objects = if to_keyframes {

@@ -335,6 +335,7 @@ dependencies = [
 name = "ba-fluid-gpu"
 version = "0.4.30"
 dependencies = [
+ "blake3",
  "bytemuck",
  "pollster",
  "serde",
@@ -342,6 +343,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "wgpu",
+ "zlib-rs",
 ]
 
 [[package]]

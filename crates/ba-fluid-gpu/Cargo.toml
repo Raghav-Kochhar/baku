@@ -7,12 +7,12 @@ authors.workspace = true
 description = "Cross-platform pure-Rust + standalone WGSL 3D GPU liquid, smoke, fire & explosion solver for Baku"
 
 [dependencies]
+blake3.workspace = true
+zlib-rs = "0.6.9"
+tempfile.workspace = true
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-
-[dev-dependencies]
-tempfile = { workspace = true }

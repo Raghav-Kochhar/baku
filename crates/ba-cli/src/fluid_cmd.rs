@@ -3,8 +3,8 @@
 //! Every verb is local: it drives "ba_fluid_gpu" in this process, so no Blender
 //! daemon, no Python and no "libbaku.so" are involved.
 //!   * "presets" formats the crate's preset table and never touches "wgpu".
-//!   * "solve" runs a "FluidSession" scene and optionally writes per-frame
-//!     ".bfluid"/".ply"/".obj"/".vdb" files plus a JSON summary.
+//!   * "solve" runs a "FluidSession" scene and optionally writes a native
+//!     layered sequence with OBJ or PLY sidecars, plus a JSON summary.
 //!   * "bench" runs the canonical benchmark scene and prints its "BenchReport".
 //!
 //! Only "solve" and "bench" initialize the GPU, and only on their first simulated
@@ -15,10 +15,8 @@ use ba_cli::args::Globals;
 use ba_cli::error::CliError;
 use ba_fluid_gpu::bench_scene;
 use ba_fluid_gpu::config::{GasConfig, GasPreset, LiquidConfig, LiquidPreset};
-use ba_fluid_gpu::export::{self, BfluidFrame};
-use ba_fluid_gpu::mesher::FluidMesh;
+use ba_fluid_gpu::sequence::{Layer, MANIFEST, Output, Sequence, Sidecar};
 use ba_fluid_gpu::session::FluidSession;
-use ba_fluid_gpu::vdb_writer;
 use ba_fluid_gpu::{DomainConfig, FluidError, MAX_GRID_RES, MIN_GRID_RES};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -33,8 +31,6 @@ const DEFAULT_BENCH_FRAMES: u32 = 100;
 const DEFAULT_RESOLUTION: [u32; 3] = [128, 128, 128];
 /// Liquid particle budget the canonical scenes use when --particles is absent.
 const DEFAULT_PARTICLES: u32 = 200_000;
-/// Density above which a gas voxel joins an exported ".vdb" frame.
-const GAS_DENSITY_THRESHOLD: f32 = 1e-3;
 
 pub fn run(globals: &Globals, args: &[String]) -> i32 {
     let Some((sub, rest)) = args.split_first() else {
@@ -373,7 +369,10 @@ struct SolveOptions {
     particles: Option<u32>,
     out_dir: Option<PathBuf>,
     format: OutputFormat,
-    no_mesh: bool,
+    frame_start: u32,
+    output: Output,
+    thin_film: bool,
+    shallow_water: bool,
 }
 
 impl SolveOptions {
@@ -386,7 +385,10 @@ impl SolveOptions {
             particles: None,
             out_dir: None,
             format: OutputFormat::Bfluid,
-            no_mesh: false,
+            frame_start: 1,
+            output: Output::default(),
+            thin_film: false,
+            shallow_water: false,
         };
         let mut format: Option<OutputFormat> = None;
         let mut i = 0;
@@ -402,6 +404,30 @@ impl SolveOptions {
             } else if token == "--frames" || token.starts_with("--frames=") {
                 options.frames =
                     parse_count(&take_flag_value(args, &mut i, "--frames")?, "--frames")?;
+            } else if token == "--layers" || token.starts_with("--layers=") {
+                let raw = take_flag_value(args, &mut i, "--layers")?;
+                let layers = raw.split(',').map(str::trim).collect::<Vec<_>>();
+                options.output.layers = Some(
+                    serde_json::from_value(serde_json::json!(layers))
+                        .map_err(|e| CliError::parse(format!("--layers: {e}")))?,
+                );
+            } else if token == "--stride" || token.starts_with("--stride=") {
+                options.output.stride =
+                    parse_count(&take_flag_value(args, &mut i, "--stride")?, "--stride")?;
+            } else if token == "--preroll" || token.starts_with("--preroll=") {
+                options.output.preroll = take_flag_value(args, &mut i, "--preroll")?
+                    .parse()
+                    .map_err(|_| CliError::parse("--preroll expects a nonnegative integer"))?;
+            } else if token == "--frame-start" || token.starts_with("--frame-start=") {
+                options.frame_start = take_flag_value(args, &mut i, "--frame-start")?
+                    .parse()
+                    .map_err(|_| CliError::parse("--frame-start expects a nonnegative integer"))?;
+            } else if token == "--thin-film" {
+                options.thin_film = true;
+                i += 1;
+            } else if token == "--shallow-water" {
+                options.shallow_water = true;
+                i += 1;
             } else if token == "--particles" || token.starts_with("--particles=") {
                 options.particles = Some(parse_count(
                     &take_flag_value(args, &mut i, "--particles")?,
@@ -418,7 +444,7 @@ impl SolveOptions {
                     args, &mut i, "--format",
                 )?)?);
             } else if token == "--no-mesh" {
-                options.no_mesh = true;
+                options.output.no_mesh = true;
                 i += 1;
             } else if token == "--json" || token == "--pretty" {
                 i += 1;
@@ -458,12 +484,22 @@ impl SolveOptions {
             }
             (false, Some(other)) => other,
         };
-        if options.no_mesh && matches!(options.format, OutputFormat::Ply | OutputFormat::Obj) {
+        options.output.sidecar = match options.format {
+            OutputFormat::Ply => Some(Sidecar::Ply),
+            OutputFormat::Obj => Some(Sidecar::Obj),
+            _ => None,
+        };
+        if options.output.no_mesh && options.output.sidecar.is_some() {
             return Err(CliError::parse(format!(
                 "--no-mesh cannot write .{}: it is the surface mesh itself",
                 options.format.extension()
             ))
             .with_hint("Drop --no-mesh or use --format bfluid."));
+        }
+        if (options.thin_film || options.shallow_water) && options.scene.is_gas() {
+            return Err(CliError::parse(
+                "--thin-film and --shallow-water require a liquid scene",
+            ));
         }
         Ok(options)
     }
@@ -472,7 +508,7 @@ impl SolveOptions {
 fn run_solve(globals: &Globals, args: &[String]) -> Result<serde_json::Value, CliError> {
     let options = SolveOptions::parse(args)?;
     let gas = options.scene.is_gas();
-    let plan = ScenePlan::build(
+    let mut plan = ScenePlan::build(
         options.scene,
         options.resolution,
         options.particles,
@@ -480,6 +516,12 @@ fn run_solve(globals: &Globals, args: &[String]) -> Result<serde_json::Value, Cl
     )?;
     let resolution = plan.domain.resolution;
     let preset = plan.preset.clone();
+    if options.thin_film {
+        plan.thin_film.get_or_insert_default();
+    }
+    if options.shallow_water {
+        plan.shallow_water.get_or_insert_default();
+    }
 
     // The session is lazy: this acquires no GPU until the first stepped frame.
     let mut session = FluidSession::new();
@@ -500,6 +542,13 @@ fn run_solve(globals: &Globals, args: &[String]) -> Result<serde_json::Value, Cl
         session.attach_shallow_water(sw).map_err(fluid_to_cli)?;
     }
     session.validate_scene_strict().map_err(fluid_to_cli)?;
+    let end = options
+        .frame_start
+        .checked_add(options.frames - 1)
+        .ok_or_else(|| CliError::parse("fluid frame range exceeds u32"))?;
+    let mut sequence =
+        Sequence::new(&session, options.frame_start, end, options.output).map_err(fluid_to_cli)?;
+    let layers: Vec<_> = sequence.layers.keys().copied().collect();
 
     if let Some(dir) = &options.out_dir {
         std::fs::create_dir_all(dir).map_err(|error| {
@@ -520,10 +569,8 @@ fn run_solve(globals: &Globals, args: &[String]) -> Result<serde_json::Value, Cl
     let mut stuck_particles = 0u32;
     let mut peak_bricks = 0u32;
     let mut max_temp_k = 0.0f32;
-    let mut files = 0u32;
-    let mut bytes = 0usize;
-
-    for _ in 0..options.frames {
+    let steps = sequence.steps().map_err(fluid_to_cli)?;
+    for step in 0..steps {
         let telemetry = session.step_frame().map_err(fluid_to_cli)?;
         if let Some(liquid) = &telemetry.liquid {
             step_ms_sum += liquid.step_ms;
@@ -537,53 +584,27 @@ fn run_solve(globals: &Globals, args: &[String]) -> Result<serde_json::Value, Cl
             max_temp_k = max_temp_k.max(gas.max_temp_k);
         }
 
-        // Meshing is part of the solve, not only of the export: the surface is extracted
-        // even without --out-dir, so triangles_peak and avg_mesh_ms report the real meshing
-        // cost of this run (the summary already says "meshing": true either way).
-        let mesh = if gas || options.no_mesh {
-            None
-        } else {
-            let mesh = session.extract_mesh().map_err(fluid_to_cli)?;
-            mesh_ms_sum += mesh.extract_ms;
-            peak_triangles = peak_triangles.max(mesh.triangle_count());
-            Some(mesh)
-        };
-        let Some(dir) = &options.out_dir else {
+        let Some(frame) = sequence.frame_at(step) else {
             continue;
         };
-        let path = dir.join(format!(
-            "frame_{:04}.{}",
-            telemetry.frame,
-            options.format.extension()
-        ));
-        let written = if gas {
-            let volume = session
-                .extract_gas_frame(GAS_DENSITY_THRESHOLD)
-                .map_err(fluid_to_cli)?;
-            vdb_writer::write_vdb_file(&path, &volume, true).map_err(fluid_to_cli)?
-        } else {
-            let mesh = mesh.unwrap_or_else(FluidMesh::default);
-            match options.format {
-                OutputFormat::Bfluid => {
-                    let whitewater = session.read_whitewater().map_err(fluid_to_cli)?;
-                    let frame = BfluidFrame {
-                        frame: telemetry.frame,
-                        mesh,
-                        whitewater,
-                    };
-                    export::write_bfluid_file(&path, &frame).map_err(fluid_to_cli)?
+        for &layer in &layers {
+            if let Some(surface) = sequence
+                .capture(&mut session, layer, frame, options.out_dir.as_deref())
+                .map_err(fluid_to_cli)?
+            {
+                mesh_ms_sum += surface.mesh.extract_ms;
+                if layer == Layer::Liquid {
+                    peak_triangles = peak_triangles.max(surface.mesh.triangle_count());
                 }
-                OutputFormat::Ply => export::write_ply_file(&path, &mesh).map_err(fluid_to_cli)?,
-                OutputFormat::Obj => export::write_obj_file(&path, &mesh).map_err(fluid_to_cli)?,
-                OutputFormat::Vdb => unreachable!("gas-only format was rejected while parsing"),
             }
-        };
-        files += 1;
-        bytes = bytes.saturating_add(written);
+        }
+    }
+    if let Some(dir) = &options.out_dir {
+        sequence.seal(dir).map_err(fluid_to_cli)?;
     }
 
     let total_s = started.elapsed().as_secs_f64();
-    let frame_count = f64::from(options.frames.max(1));
+    let frame_count = f64::from(steps);
     let adapter = session.adapter_summary();
     let liquid_summary = (!gas).then(|| {
         serde_json::json!({
@@ -600,11 +621,18 @@ fn run_solve(globals: &Globals, args: &[String]) -> Result<serde_json::Value, Cl
         })
     });
     let export_summary = options.out_dir.as_ref().map(|dir| {
+        let (files, bytes) = sequence.file_totals();
         serde_json::json!({
             "format": options.format.extension(),
             "out_dir": dir.display().to_string(),
             "files": files,
             "bytes": bytes,
+            "manifest": dir.join(MANIFEST),
+            "layers": sequence.summary(),
+            "frame_start": sequence.frame_start,
+            "frame_end": sequence.frame_end,
+            "stride": sequence.output.stride,
+            "preroll": sequence.output.preroll,
         })
     });
 
@@ -616,7 +644,7 @@ fn run_solve(globals: &Globals, args: &[String]) -> Result<serde_json::Value, Cl
         "preset": preset,
         "resolution": resolution,
         "frames": options.frames,
-        "meshing": !gas && !options.no_mesh,
+        "meshing": !gas && !sequence.output.no_mesh,
         "adapter": adapter.map(|summary| serde_json::json!({
             "name": summary.name,
             "backend": summary.backend,

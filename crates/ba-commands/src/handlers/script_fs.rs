@@ -271,6 +271,16 @@ impl Roots {
         Ok(first.expect("a base"))
     }
 
+    /// Native cache writers publish generated filenames by rename. Their
+    /// directory must respect the same read-only store as a text write.
+    pub(super) fn check_cache_dir(&self, path: &str, full: &Path) -> Result<(), CommandError> {
+        let root = self
+            .root
+            .as_deref()
+            .ok_or_else(|| invalid("missing script root".into()))?;
+        refuse_extension_store_write(path, full, root, self.ext_project.as_deref())
+    }
+
     pub fn read(&self, path: &str) -> Result<String, CommandError> {
         use std::io::Read;
         let full = self.resolve("read", path, false).map_err(invalid)?;

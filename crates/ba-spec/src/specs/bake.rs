@@ -83,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     },
                     "gpu_fluid": {
                         "type": "object",
-                        "description": "Optional ba-fluid-gpu configuration when solver=GPU (mode, preset, resolution, domain_min, domain_max, emitters, gas_emitters, colliders, output_object, vdb_dir, include_velocity)."
+                        "description": "GPU: scenario, mode, preset, resolution:[x,y,z], domain_min/max, fps, gravity, max_particles, emitters, gas_emitters, colliders. thin_film and shallow_water accept true, false or a partial grid config (e.g. {resolution:[128,128]}). sequence_dir writes sequence.json + every enabled layer. Optional layers:[\"liquid\",\"thin_film\"] selects a subset. liquid = .bfluid (custom_normal, velocity, whitewater), thin_film = closed rivulets (thickness in m, wet_mask), shallow_water = displaced waves (height in m, foam crest mask); both 2D tracks are lossless .ba_mseq grids. format:obj|ply adds mesh sidecars. vdb = gas/fire .vdb with include_velocity (default true); vdb_dir and bfluid_dir still work. preroll: warm-up steps; stride: sample every N, hold between samples. playback:keyed (default for multi-frame 2D or sequence_dir) creates a self-contained collection output_object (default FluidGPU) with <name>.<layer>.<frame:04> meshes, visibility keys and optional materials:{liquid:'Water',shallow_water:'Foam'} by existing material name. playback:last uploads the last nonempty mesh per layer; none writes only the cache. In script.run: ba.fluid.solve({scenario:'lake_splash',frames:24,sequence_dir:'lake'}); render.sequence can render the range directly. Import a CLI bake with ba.fluid.import_sequence({sequence_dir:'lake'}); seek into one mesh with ba.fluid.load_sequence_frame({sequence_dir:'lake',layer:'liquid',object:'Splash',frame:4})."
                     }
                 },
                 "additionalProperties": false
@@ -139,6 +139,10 @@ pub fn specs() -> Vec<CommandSpec> {
                 "additionalProperties": false
             }),
             examples: vec![
+                CommandExample {
+                    params: json!({"kind":"FLUID","solver":"GPU","frame_end":24,"gpu_fluid":{"scenario":"lake_splash","sequence_dir":"lake"}}),
+                    note: "Key liquid + waves".into()
+                },
                 CommandExample {
                     params: json!({"objects": ["HeroCloth"], "kind": "CLOTH", "frame_start": 1, "frame_end": 48}),
                     note: "Bake 48 frames of cloth on one garment".into()

@@ -12,8 +12,8 @@ mod scene;
 pub mod svg;
 pub mod uv_layout;
 
-/// RNA handles over the shim, shared with the render presets that edit the scene for one call.
-pub(crate) use scene::rna;
+/// Share the script's existing handle table with native scene edits.
+pub(crate) use scene::{Handles, rna};
 
 use super::asset_gltf::{GltfFile, Staging};
 use crate::handlers::session::map_shim_err;
