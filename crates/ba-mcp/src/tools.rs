@@ -523,10 +523,16 @@ pub fn output_schema(spec: &CommandSpec) -> Value {
         _ => Map::new(),
     };
     merge_root_alternatives(&mut root, true);
-    // Cold-start diagnostics remain discoverable in ba_describe. The projected
-    // schema is open, so a render can still return them on first use.
+    // Optional diagnostics remain discoverable in ba_describe. The projected
+    // schema is open, so calls can still return them without growing tools/list.
     if let Some(Value::Object(props)) = root.get_mut("properties") {
         props.remove("kernel_compile_ms");
+        props.remove("farm_ineligibility");
+        props.remove("frame_reuse");
+        if matches!(spec.name.as_str(), "bake.physics" | "script.run") {
+            props.remove("gpu_wait_ms");
+            props.remove("gpu_slot");
+        }
     }
     let mut schema = slim(&Value::Object(root), 0, &mut BTreeSet::new(), OUTPUT);
     schema["type"] = json!("object");

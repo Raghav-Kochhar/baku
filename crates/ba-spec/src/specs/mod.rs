@@ -74,9 +74,15 @@ pub fn all_specs() -> Vec<CommandSpec> {
         .collect()
 }
 
-/// Commands that can render on the GPU, and so take a GPU slot in GPU sessions (see
+/// Commands that can take a GPU slot for rendering or a fluid solve (see
 /// `ba_commands::handlers::gpu`).
-pub const GPU_SLOT_COMMANDS: &[&str] = &["render.frame", "render.contact_sheet", "render.sequence"];
+pub const GPU_SLOT_COMMANDS: &[&str] = &[
+    "render.frame",
+    "render.contact_sheet",
+    "render.sequence",
+    "bake.physics",
+    "script.run",
+];
 
 /// Add the optional renderer fields on just the commands that can return them.
 fn with_render_status(mut spec: CommandSpec) -> CommandSpec {
@@ -107,6 +113,30 @@ fn with_render_status(mut spec: CommandSpec) -> CommandSpec {
         if inspect {
             props.insert("render_input_error".into(),serde_json::json!({"type":"string","description":"Input inspection failed. Editing succeeded but GPU rendering is unavailable."}));
             continue;
+        }
+        if matches!(
+            spec.name.as_str(),
+            "render.contact_sheet" | "render.sequence"
+        ) {
+            props.insert("farm_ineligibility".into(), serde_json::json!({
+                "type":"object",
+                "description":"Why the farm could not delegate this render. Byte counts describe the worker quota or disk preflight.",
+                "properties": {
+                    "reason":{"type":"string"},
+                    "worker":{"type":"string"},
+                    "required_bytes":{"type":"integer","minimum":0},
+                    "available_bytes":{"type":"integer","minimum":0}
+                },
+                "required":["reason"]
+            }));
+        }
+        if spec.name == "render.sequence" {
+            props.insert("frame_reuse".into(), serde_json::json!({
+                "type":"object",
+                "description":"Whether persistent frame reuse was eligible, and the first reason it was disabled.",
+                "properties":{"enabled":{"type":"boolean"},"reason":{"type":["string","null"]}},
+                "required":["enabled","reason"]
+            }));
         }
         props.insert(
             "kernel_compile_ms".into(),
