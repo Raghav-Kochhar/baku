@@ -12,6 +12,7 @@ pub fn help(globals: &Globals) -> i32 {
         "Baku CLI (ba {}) - agent-first control of an in-process Blender 5.3 daemon.\n\n",
         env!("BA_BUILD_VERSION")
     ));
+    text.push_str("Agents: on turn 1, load the baku skill if installed or run ba guide.\n\n");
     text.push_str(
         "Beyond one scene (each has --help; guide topics edit, farm, extensions below):\n",
     );
