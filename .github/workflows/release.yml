@@ -10,7 +10,7 @@ name: Release
 # - build-*, verify-macos and pack-windows run repository code with read-only contents, no
 #   environment, no secrets and no id-token. assemble runs only .github/release/ scripts, also
 #   without secrets.
-# - sign-macos, sign-windows and publish run in the release environment (dev only). They check out only
+# - sign-macos, sign-windows and both publish jobs run in the release environment (dev only). They check out only
 #   .github/release/, verify every artifact's SHA256SUMS digest, treat artifacts as data, and pass
 #   AWS credentials as step outputs only to .github/release/with-secrets.sh.
 # - No secrets live in GitHub Actions: Apple signing credentials come from shared/* and the
@@ -19,11 +19,9 @@ name: Release
 # Two differences from Hex and Darkline:
 # - Nothing runs on push: dev builds are dispatched too (channel dev), never cut on every push to
 #   dev.
-# - No job restores or saves any cache: every build compiles the Blender library and Baku from
-#   the pinned sources, which makes a run slower. Blacksmith's transparent cache, which backs
-#   actions/cache on its runners, is shared by every ref of the repository, unlike GitHub's
-#   branch-scoped cache, so any branch can write an entry, even one pushed with a copy of this
-#   workflow, and a release would restore it and sign it (security finding #1842).
+# - Never use actions/cache: Blacksmith shares it across refs (#1842). Only reuse a lib whose
+#   platform, recipe and bytes are authenticated by the release key. A miss or rebuild_lib builds
+#   from pinned sources. Only publish-lib-cache can populate the separate libbaku artifact.
 #
 # Channels (.github/release/plan.sh), each a dispatch from dev:
 # - check: builds, signs and verifies as dev, assembles the release files, publishes nothing; its
@@ -43,6 +41,10 @@ on:
         type: choice
         options: [check, dev, stable]
         default: check
+      rebuild_lib:
+        description: Skip libbaku restore and compile from pinned sources on all platforms.
+        type: boolean
+        default: false
       bump:
         description: Stable only. Which part of the latest vX.Y.Z tag to raise.
         type: choice
@@ -70,6 +72,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      lib-linux-x64: ${{ steps.recipe.outputs.linux-x64 }}
+      lib-darwin-arm64: ${{ steps.recipe.outputs.darwin-arm64 }}
+      lib-windows-x64: ${{ steps.recipe.outputs.windows-x64 }}
       sha: ${{ steps.plan.outputs.sha }}
       channel: ${{ steps.plan.outputs.channel }}
       tag: ${{ steps.plan.outputs.tag }}
@@ -84,6 +89,10 @@ jobs:
           ref: ${{ github.sha }}
           sparse-checkout: |
             /.github/release/
+            /.github/workflows/release.yml
+            /patches/
+            /tools/
+            /crates/ba-edit/src/codec/sys.rs
             /Cargo.toml
             /changelog/
           sparse-checkout-cone-mode: false
@@ -97,6 +106,13 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
           BUMP: ${{ inputs.bump }}
           GH_TOKEN: ${{ github.token }}
+      - id: recipe
+        name: Pin the native library recipes
+        run: |
+          for platform in linux-x64 darwin-arm64 windows-x64; do
+            key=$(bash .github/release/lib-recipe-key.sh "$platform")
+            echo "$platform=$key" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+          done
 
   # ---- Build: repository code; no environment, secrets or id-token ------------
 
@@ -113,9 +129,11 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.release-version }}
       PLATFORM: linux-x64
+      LIB_RECIPE_KEY: ${{ needs.plan.outputs.lib-linux-x64 }}
       BAKU_LIB_DIR: /opt/baku-lib
       BA_CI_SRC: /opt/src
     outputs:
+      lib-digest: ${{ steps.lib.outputs.digest }}
       digest: ${{ steps.upload.outputs.digest }}
     steps:
       - name: Install the build tools
@@ -123,7 +141,7 @@ jobs:
           dnf -y -q install dnf-plugins-core epel-release
           dnf config-manager --set-enabled powertools
           dnf -y -q install gcc-toolset-14 lld git git-lfs ninja-build cmake zstd xz patch \
-            which findutils diffutils file jq tar curl
+            which findutils diffutils file jq tar curl openssl3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -131,13 +149,39 @@ jobs:
       # The build stamps the commit (ba --version) with git, which refuses a checkout another
       # user owns.
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - &restore-lib
+        id: restore
+        name: Restore the signed lib
+        env:
+          REBUILD: ${{ inputs.rebuild_lib }}
+        run: |
+          if [ "$REBUILD" = false ] && bash .github/release/lib-cache.sh restore; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "Restored verified libbaku ($LIB_RECIPE_KEY)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Building libbaku from source ($LIB_RECIPE_KEY)." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Build the lib
+        if: steps.restore.outputs.hit != 'true'
         run: |
           source /opt/rh/gcc-toolset-14/enable
           start=$(date +%s)
           tools/ci-build-lib.sh "$BAKU_LIB_DIR"
           echo "Lib built in $(( $(date +%s) - start )) s." | tee -a "$GITHUB_STEP_SUMMARY"
           rm -rf "$BA_CI_SRC"
+      # Rehearse the signing path on check even when the public cache is warm.
+      - &pack-lib
+        name: Pack libbaku
+        if: steps.restore.outputs.hit != 'true' || inputs.channel == 'check'
+        run: bash .github/release/lib-cache.sh pack "$RUNNER_TEMP/lib-cache"
+      - &upload-lib
+        id: lib
+        if: steps.restore.outputs.hit != 'true' || inputs.channel == 'check'
+        uses: ./.github/release/upload
+        with:
+          name: libbaku-${{ env.PLATFORM }}
+          path: ${{ runner.temp }}/lib-cache
+          retention-days: "1"
       - &rust
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
@@ -160,22 +204,31 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.release-version }}
       PLATFORM: darwin-arm64
+      LIB_RECIPE_KEY: ${{ needs.plan.outputs.lib-darwin-arm64 }}
       BAKU_LIB_DIR: /Users/runner/baku-lib
       BA_CI_SRC: /Users/runner/baku-src
     outputs:
+      lib-digest: ${{ steps.lib.outputs.digest }}
       digest: ${{ steps.upload.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Build the lib
+      - name: Install the build tools
         run: |
-          brew install --quiet ninja git-lfs cmake
+          brew install --quiet ninja git-lfs cmake openssl@3 zstd
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+      - *restore-lib
+      - name: Build the lib
+        if: steps.restore.outputs.hit != 'true'
+        run: |
           start=$(date +%s)
           tools/ci-build-lib.sh "$BAKU_LIB_DIR"
           echo "Lib built in $(( $(date +%s) - start )) s." | tee -a "$GITHUB_STEP_SUMMARY"
           rm -rf "$BA_CI_SRC"
+      - *pack-lib
+      - *upload-lib
       - *rust
       - name: Build and pack
         run: tools/release-build.sh "$RUNNER_TEMP/dist"
@@ -196,10 +249,12 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.release-version }}
       PLATFORM: windows-x64
+      LIB_RECIPE_KEY: ${{ needs.plan.outputs.lib-windows-x64 }}
       BAKU_LIB_DIR: C:\blib
       BLENDER_SRC_ROOT: C:\bsrc
       BLENDER_LIBDIR: C:\bdeps\lib-windows_x64
     outputs:
+      lib-digest: ${{ steps.lib.outputs.digest }}
       digest: ${{ steps.upload.outputs.digest }}
     steps:
       # The patch's hash is built into the lib, so it must check out byte for byte.
@@ -208,7 +263,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Check the VS 2022 toolset
+        shell: pwsh
+        run: |
+          . .\tools\msvc.ps1
+          if ($env:VCToolsVersion -notlike '14.*') { throw "Expected MSVC 14.x" }
+      - *restore-lib
       - name: Build the lib
+        if: steps.restore.outputs.hit != 'true'
         shell: pwsh
         run: |
           $start = Get-Date
@@ -217,8 +279,11 @@ jobs:
           "Lib built in $([int]((Get-Date) - $start).TotalSeconds) s." | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
       # The sources and build tree: free the disk for the Rust build.
       - name: Free the disk
+        if: steps.restore.outputs.hit != 'true'
         shell: pwsh
         run: Remove-Item -Recurse -Force C:\bsrc, C:\bdeps -ErrorAction SilentlyContinue
+      - *pack-lib
+      - *upload-lib
       - *rust
       - name: Build and stage
         shell: pwsh
@@ -574,7 +639,7 @@ jobs:
 
   # ---- Publish: release environment; only .github/release/ and changelog/ are checked out
 
-  # The only job that publishes: to the release service (its OIDC token is the credential) and,
+  # Publishes the CLI: to the release service (its OIDC token is the credential) and,
   # for stable, to GitHub Releases, whose publishing creates the tag v<version> on the released
   # commit, last, so a failed run leaves no tag.
   publish:
@@ -615,7 +680,7 @@ jobs:
       - id: aws
         name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        with:
+        with: &release-role
           role-to-assume: arn:aws:iam::604439173067:role/github/baku-release
           role-session-name: baku-release-${{ github.run_id }}
           role-duration-seconds: 900
@@ -623,7 +688,7 @@ jobs:
           output-env-credentials: false
           output-credentials: true
       - name: Gather and sign the release files
-        env:
+        env: &signing-credentials
           AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
           AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
           AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
@@ -642,6 +707,62 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/release/publish-github-release.sh "$RUNNER_TEMP/dist"
+
+  # Parallel to CLI signing/publishing. Never unpack or execute the library here.
+  publish-lib-cache:
+    name: Sign libbaku (${{ matrix.platform }})
+    needs: [plan, build-linux-x64, build-darwin-arm64, build-windows-x64]
+    if: >-
+      github.repository == 'anomalyco/baku' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/dev' && (needs.build-linux-x64.outputs.lib-digest != '' ||
+      needs.build-darwin-arm64.outputs.lib-digest != '' || needs.build-windows-x64.outputs.lib-digest != '')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            key: ${{ needs.plan.outputs.lib-linux-x64 }}
+            digest: ${{ needs.build-linux-x64.outputs.lib-digest }}
+          - platform: darwin-arm64
+            key: ${{ needs.plan.outputs.lib-darwin-arm64 }}
+            digest: ${{ needs.build-darwin-arm64.outputs.lib-digest }}
+          - platform: windows-x64
+            key: ${{ needs.plan.outputs.lib-windows-x64 }}
+            digest: ${{ needs.build-windows-x64.outputs.lib-digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions: { contents: read, id-token: write }
+    env:
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      RELEASE_VERSION: ${{ needs.plan.outputs.release-version }}
+      PLATFORM: ${{ matrix.platform }}
+      LIB_RECIPE_KEY: ${{ matrix.key }}
+    steps:
+      - *checkout-release
+      - uses: ./.github/release/download
+        if: matrix.digest != ''
+        with:
+          pattern: libbaku-${{ matrix.platform }}
+          digests: libbaku-${{ matrix.platform }}=${{ matrix.digest }}
+      - name: Require the exact planned archive
+        if: matrix.digest != ''
+        run: bash .github/release/lib-cache.sh prepare "$RUNNER_TEMP/in/libbaku-$PLATFORM" "$RUNNER_TEMP/dist"
+      - id: aws
+        name: Configure AWS credentials
+        if: matrix.digest != ''
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with: *release-role
+      - name: Sign and verify libbaku checksums
+        if: matrix.digest != ''
+        env: *signing-credentials
+        run: |
+          bash .github/release/with-secrets.sh \
+            RELEASE_SIGNING_KEY=baku/release/RELEASE_SIGNING_KEY \
+            -- bash .github/release/sign-checksums.sh "$RUNNER_TEMP/dist"
+      - name: Publish the signed lib
+        if: matrix.digest != '' && needs.plan.outputs.channel != 'check'
+        run: bash .github/release/lib-cache.sh publish "$RUNNER_TEMP/dist"
 
   # A check run proves the token can tag: it pushes and deletes a throwaway v0.0.0-test-<run> tag.
   tag-check:
