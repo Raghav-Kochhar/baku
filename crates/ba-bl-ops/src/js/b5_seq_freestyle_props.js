@@ -89,7 +89,7 @@ function __bl5_animated_properties(strip) {
   if (__bl5_has(strip, "volume")) {
     out.push("volume");
   }
-  if (__bl5_has(strip, "blend_alpha")) {
+  if (__bl5_has(strip, "blend_alpha") && strip.type !== "SOUND") {
     out.push("blend_alpha");
   }
   return out;

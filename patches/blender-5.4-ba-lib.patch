@@ -11061,10 +11061,65 @@ index f2928b0a8..9e1a7570b 100644
  
    return all_ok;
 diff --git a/source/blender/imbuf/movie/intern/movie_write.cc b/source/blender/imbuf/movie/intern/movie_write.cc
-index 7f5d74801..fefbb1522 100644
+index 7f5d74801..b1169ac63 100644
 --- a/source/blender/imbuf/movie/intern/movie_write.cc
 +++ b/source/blender/imbuf/movie/intern/movie_write.cc
-@@ -1910,7 +1910,18 @@ static bool start_ffmpeg_impl(MovieWriter *context,
+@@ -535,16 +535,20 @@ static AVFrame *generate_video_frame(MovieWriter *context, const ImBuf *input_ib
+     rgb_sw_frame = context->current_sw_frame;
+   }
+ 
+-  /* Ensure frame is writable when filling it. Byte input for swscale is borrowed directly
+-   * from the ImBuf below. */
+-  if (use_float || context->img_convert_frame == nullptr) {
+-    av_frame_make_writable(rgb_sw_frame);
++  /* sws_scale_frame takes a reference to its input. Keep the pixels in the AVFrame's
++   * own buffer: replacing only data[0] with a borrowed ImBuf breaks that contract
++   * and can make parallel frame decodes produce different H.264 output. */
++  if (av_frame_make_writable(rgb_sw_frame) < 0) {
++    if (image != input_ibuf) {
++      IMB_freeImBuf(const_cast<ImBuf *>(image));
++    }
++    return nullptr;
+   }
+ 
+   if (use_float) {
+     float_interleaved_to_planar(image, rgb_sw_frame);
+   }
+-  else if (context->img_convert_frame == nullptr) {
++  else {
+     /* Byte image: flip the image vertically. */
+     const size_t linesize_dst = rgb_sw_frame->linesize[0];
+     const size_t linesize_src = rgb_sw_frame->width * 4;
+@@ -561,21 +565,14 @@ static AVFrame *generate_video_frame(MovieWriter *context, const ImBuf *input_ib
+   /* Convert to the output pixel format, if it's different that Blender's internal one. */
+   if (context->img_convert_frame != nullptr) {
+     BLI_assert(context->sws_ctx != nullptr);
+-    /* Ensure the frame we are scaling to is writable as well. */
+-    av_frame_make_writable(context->current_sw_frame);
+-
+-    uint8_t *rgb_data = rgb_sw_frame->data[0];
+-    const int rgb_linesize = rgb_sw_frame->linesize[0];
+-    if (!use_float) {
+-      /* Convert directly from the ImBuf, flipping vertically via negative source stride.
+-       * The borrowed pixels are only used during this conversion. */
+-      const int linesize_src = image->x * 4;
+-      rgb_sw_frame->data[0] = const_cast<uint8_t *>(pixels) + size_t(height - 1) * linesize_src;
+-      rgb_sw_frame->linesize[0] = -linesize_src;
++    if (av_frame_make_writable(context->current_sw_frame) < 0 ||
++        sws_scale_frame(context->sws_ctx, context->current_sw_frame, rgb_sw_frame) < 0)
++    {
++      if (image != input_ibuf) {
++        IMB_freeImBuf(const_cast<ImBuf *>(image));
++      }
++      return nullptr;
+     }
+-    sws_scale_frame(context->sws_ctx, context->current_sw_frame, rgb_sw_frame);
+-    rgb_sw_frame->data[0] = rgb_data;
+-    rgb_sw_frame->linesize[0] = rgb_linesize;
+   }
+ 
+   /* Transfer data to the encoding device if needed. */
+@@ -1910,7 +1907,18 @@ static bool start_ffmpeg_impl(MovieWriter *context,
          &of->metadata, context->stamp_data, ffmpeg_add_metadata_callback, false);
    }
  
@@ -11084,7 +11139,7 @@ index 7f5d74801..fefbb1522 100644
    if (ret < 0) {
      BKE_report(reports,
                 RPT_ERROR,
-@@ -2104,7 +2115,8 @@ static MovieWriter *ffmpeg_movie_open(const Scene *scene,
+@@ -2104,7 +2112,8 @@ static MovieWriter *ffmpeg_movie_open(const Scene *scene,
    context->ffmpeg_gop_size = 12;
    context->ffmpeg_autosplit = false;
    context->stamp_data = nullptr;
@@ -11094,7 +11149,7 @@ index 7f5d74801..fefbb1522 100644
  
    context->ffmpeg_autosplit_count = 0;
    context->ffmpeg_preview = preview;
-@@ -2143,7 +2155,7 @@ static bool ffmpeg_write_audio(MovieWriter *context, const int frame_final)
+@@ -2143,7 +2152,7 @@ static bool ffmpeg_write_audio(MovieWriter *context, const int frame_final)
        return false;
      }
      context->audio_mixdown_sample = previous->audio_mixdown_sample;
@@ -11103,7 +11158,7 @@ index 7f5d74801..fefbb1522 100644
      end_ffmpeg_impl(previous, true);
      MEM_delete(previous);
      context->autosplit_previous = nullptr;
-@@ -2151,7 +2163,8 @@ static bool ffmpeg_write_audio(MovieWriter *context, const int frame_final)
+@@ -2151,7 +2160,8 @@ static bool ffmpeg_write_audio(MovieWriter *context, const int frame_final)
    if (context->audio_stream) {
      write_audio_frames(context, context->video_time_end, frame_final);
    }
@@ -11113,7 +11168,7 @@ index 7f5d74801..fefbb1522 100644
  }
  
  #  ifdef WITH_AUDASPACE
-@@ -2237,6 +2250,9 @@ static void end_ffmpeg_impl(MovieWriter *context, bool is_autosplit)
+@@ -2237,6 +2247,9 @@ static void end_ffmpeg_impl(MovieWriter *context, bool is_autosplit)
  
    /* Write the remaining audio of the written video frames. */
    ffmpeg_write_audio(context, INT_MAX);
@@ -33516,10 +33571,10 @@ index 000000000..e6270cf63
 +}
 diff --git a/source/creator/ba_shim_scene.cc b/source/creator/ba_shim_scene.cc
 new file mode 100644
-index 000000000..51af79fd6
+index 000000000..0c9f7b209
 --- /dev/null
 +++ b/source/creator/ba_shim_scene.cc
-@@ -0,0 +1,730 @@
+@@ -0,0 +1,742 @@
 +/* SPDX-FileCopyrightText: 2026 Baku contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
 + *
@@ -33881,6 +33936,7 @@ index 000000000..51af79fd6
 +  BMeshFromMeshParams from_params{};
 +  BM_mesh_bm_from_me(bm, me, &from_params);
 +
++  bool positions_only = me->key == nullptr;
 +  int ops_applied = 0;
 +  size_t step = 0;
 +  std::string err;
@@ -33908,6 +33964,8 @@ index 000000000..51af79fd6
 +    const auto *d = op_val->as_dictionary_value();
 +    if (!d) continue;
 +    std::string op_name = std::string(d->lookup_str("op").value_or(d->lookup_str("type").value_or("")));
++    positions_only &= op_name == "scale_verts" || op_name == "transform" ||
++                      op_name == "smooth" || op_name == "gaussian_deform";
 +    const std::string at = "ops[" + std::to_string(step++) + "] " + op_name;
 +    bool all = false;
 +    char kind = 0;
@@ -34228,9 +34286,18 @@ index 000000000..51af79fd6
 +    }
 +  }
 +
-+  BM_mesh_normals_update(bm);
-+  BMeshToMeshParams to_params{};
-+  BM_mesh_bm_to_me(bmain, bm, me, &to_params);
++  if (positions_only && bm->totvert == me->verts_num) {
++    /* A 5.4 BMesh round-trip can repack unrelated attributes. These operations
++     * preserve vertex order, so write exactly the position channel that the
++     * render mirror replays. Keyed meshes still need full shape-key handling. */
++    BM_mesh_vert_coords_get(bm, me->vert_positions_for_write());
++    me->tag_positions_changed();
++  }
++  else {
++    BM_mesh_normals_update(bm);
++    BMeshToMeshParams to_params{};
++    BM_mesh_bm_to_me(bmain, bm, me, &to_params);
++  }
 +  BM_mesh_free(bm);
 +
 +  DEG_id_tag_update(&me->id, ID_RECALC_GEOMETRY | ID_RECALC_SYNC_TO_EVAL);  DEG_id_tag_update(&ob->id, ID_RECALC_GEOMETRY | ID_RECALC_SYNC_TO_EVAL);

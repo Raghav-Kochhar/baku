@@ -359,7 +359,7 @@ extern "C" fn migrate_scene(id: *mut c_void, bmain: *mut c_void) {
 
 fn migrate_scene_inner(id: *mut c_void, bmain: *mut c_void) {
     let version = id_version(bmain, id);
-    if version > Ver(5, 2, 8) {
+    if version > Ver(5, 4, 12) {
         return;
     }
     let mut sptr = BaRnaPtr::default();
@@ -393,10 +393,11 @@ fn migrate_scene_inner(id: *mut c_void, bmain: *mut c_void) {
             }
         }
 
-        if version <= Ver(2, 71, 0)
-            && ffi::ba_rnaptr_is_set(&cscene, c"volume_bounces".as_ptr()) == 0
-        {
-            ffi::ba_rnaptr_set_int(&mut cscene, c"volume_bounces".as_ptr(), 1);
+        // The default is four on new scenes. Preserve each older file's implicit
+        // value, including linked scenes, without overriding an explicit setting.
+        if ffi::ba_rnaptr_is_set(&cscene, c"volume_bounces".as_ptr()) == 0 {
+            let old_default = if version <= Ver(2, 71, 0) { 1 } else { 0 };
+            ffi::ba_rnaptr_set_int(&mut cscene, c"volume_bounces".as_ptr(), old_default);
         }
 
         if version <= Ver(2, 72, 0) {

@@ -1027,6 +1027,11 @@ pub const SPECS: &[OpSpec] = &[
                         description: "",
                     },
                     EnumItem {
+                        id: "DYNAMIC_OVERRIDE",
+                        label: "Dynamic Override",
+                        description: "",
+                    },
+                    EnumItem {
                         id: "PAINTCURVE",
                         label: "Paint Curve",
                         description: "",

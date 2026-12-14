@@ -1,4 +1,4 @@
-//! Native Rust + Psychoscript implementations of Blender 5.3 headless-useful
+//! Native Rust + Psychoscript implementations of Blender 5.4 headless-useful
 //! scripts/startup/bl_operators/ operators and of the pose_library add-on (scripts/addons_core/
 //! pose_library/), as the "bl_ops" builtin module.
 //!
@@ -20,7 +20,7 @@
 
 mod specs_b3;
 
-pub const BLENDER_VERSION: &str = "5.4.0";
+pub const BLENDER_VERSION: &str = "5.4.0 Alpha";
 
 mod specs_b5;
 mod specs_bvh;
@@ -1458,7 +1458,7 @@ pub fn js_module_source() -> String {
 /// daemon started through another program) still has its distribution's datafiles.
 ///
 /// `BAKU_LIB_DIR` is a distribution's lib directory (`<lib>/<major.minor>/datafiles`), the same
-/// layout its `5.3/` directory has and the default install `~/opt/baku/lib` beside it;
+/// layout its `5.4/` directory has and the default install `~/opt/baku/lib` beside it;
 /// `BLENDER_SYSTEM_DATAFILES` is the datafiles directory itself and `BLENDER_SYSTEM_RESOURCES` its
 /// parent, as Blender reads them.
 fn installed_datafiles() -> Vec<String> {

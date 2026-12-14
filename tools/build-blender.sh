@@ -65,6 +65,9 @@ case "$(uname -s)" in
     LIB_EXT="so"
     LIB_FILE="libbaku.so"
     PLATFORM_ARGS=(
+      # Blender 5.4 defaults to jemalloc on Linux. Its initial-exec TLS works for a
+      # process linked at startup but can exhaust glibc's static TLS reserve on dlopen.
+      -DWITH_MEM_JEMALLOC=OFF
       -DWITH_VULKAN_BACKEND=ON
       -DWITH_OPENGL_BACKEND=OFF
       -DWITH_CYCLES_DEVICE_CUDA=ON
@@ -243,6 +246,10 @@ no_python() {
           bad=$((bad + 1))
         fi
         if [ "${required}" -eq 1 ]; then
+          if [ "${base}" = libbaku.so ] && [[ "${deps}" == *STATIC_TLS* ]]; then
+            echo "ERROR: libbaku.so requires static TLS and may fail to load via dlopen" >&2
+            bad=$((bad + 1))
+          fi
           # libbaku.so links the bundled libvulkan.so.1 (WITH_VULKAN_BACKEND=ON), never X11/GL;
           # libusd_ms.so and libbf_intern_ktx_bridge.so must link neither X11/GL nor Vulkan.
           local ban_re='NEEDED.*\[(libX11|libGLX|libGL\.|libOpenGL|libvulkan)'
