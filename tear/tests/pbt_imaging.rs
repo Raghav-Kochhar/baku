@@ -182,6 +182,7 @@ fn p_img_1_layout_and_labels() {
             cols: c.cols,
             border: c.border,
             label_scale: c.label_scale,
+            label_position: ba_imaging::LabelPosition::Over,
             cell: None,
             ..ContactSheetOptions::default()
         };

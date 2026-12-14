@@ -1948,7 +1948,8 @@ fn inspect_snapshot_schema_and_cpu_render() {
             76.0,
             "two 32px tiles, a 4px gutter and a 4px sheet margin: {out}"
         );
-        assert_eq!(number(&out["sheet"][2], "sheet height"), 26.0, "{out}");
+        // 18px frame, 11px label band, and two 4px margins.
+        assert_eq!(number(&out["sheet"][2], "sheet height"), 37.0, "{out}");
         assert_eq!(number(&out["sheet"][3], "columns"), 2.0, "{out}");
         assert_eq!(number(&out["sheet"][4], "rows"), 1.0, "{out}");
         assert_eq!(out["sheet"][5], json!([1, 2]), "{out}");
