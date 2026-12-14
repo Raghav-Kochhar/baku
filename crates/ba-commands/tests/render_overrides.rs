@@ -176,6 +176,7 @@ fn render_overrides_leave_the_scene_unchanged() {
     );
     let cpu = ok!("render.frame", json!({"path": out, "device": "CPU"}));
     assert_eq!(cpu["device"], "CPU", "{cpu}");
+    assert_eq!(cpu["warnings"], json!([]));
     let scene_device = ok!(
         "script.run",
         json!({"code": "return C.scene.cycles.device"})
@@ -186,6 +187,13 @@ fn render_overrides_leave_the_scene_unchanged() {
     );
     let auto = ok!("render.frame", json!({"path": out, "device": "AUTO"}));
     assert_eq!(auto["device"], "CPU", "AUTO is this session's device");
+    assert!(
+        auto["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("GPU rendering is disabled"),
+        "{auto}"
+    );
     let seq = ok!(
         "render.sequence",
         json!({"frame_start": 1, "frame_end": 1, "out_dir": dir.join("seq-cpu").to_string_lossy(), "samples": 1, "device": "CPU"})
@@ -199,8 +207,13 @@ fn render_overrides_leave_the_scene_unchanged() {
         "GPU"
     );
 
-    // device is about Cycles: a GPU engine refuses anything but AUTO, naming where the engine
-    // came from. A GPU backend needs a GPU session.
+    // EEVEE accepts GPU, reaching the GPU-free session gate. CPU is still invalid.
+    let gpu = call(
+        "render.frame",
+        json!({"path": out, "engine":"BLENDER_EEVEE", "device":"GPU"}),
+    )
+    .unwrap_err();
+    assert_eq!(gpu.code, ErrorCode::InvalidState, "{gpu:?}");
     let eevee = call(
         "render.frame",
         json!({"path": out, "engine": "BLENDER_EEVEE", "device": "CPU"}),

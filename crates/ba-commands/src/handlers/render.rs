@@ -163,11 +163,12 @@ fn ensure_render_device(eng: &BlenderEngine, engine: Option<&str>) -> Result<(),
         let effective = engine
             .map(str::to_string)
             .or_else(|| rna_str(eng, "scene.render.engine"));
-        if effective.as_deref() == Some("CYCLES")
-            && !cycles_uses_gpu(eng)
-            && !super::gpu::cpu_renders_queue()
-        {
-            super::gpu::skip_slot();
+        if effective.as_deref() == Some("CYCLES") {
+            if cycles_uses_gpu(eng) {
+                super::gpu::wait_for_kernels()?;
+            } else if !super::gpu::cpu_renders_queue() {
+                super::gpu::skip_slot();
+            }
         }
         return super::gpu::acquire();
     }
@@ -908,8 +909,7 @@ impl Drop for CameraOverride<'_> {
 /// for the GPU for this call. The device this process had chosen and the scene's own
 /// `scene.cycles.device` are restored on drop.
 ///
-/// `device` is about Cycles: EEVEE and Workbench render on the GPU only, so with them anything
-/// other than AUTO is refused instead of silently ignored.
+/// EEVEE already runs on the GPU; requesting it needs no override.
 struct DeviceOverride<'a> {
     eng: &'a BlenderEngine,
     /// The device this process rendered Cycles with before the call.
@@ -945,6 +945,9 @@ impl<'a> DeviceOverride<'a> {
             .map(str::to_string)
             .or_else(|| rna_str(eng, "scene.render.engine"))
             .unwrap_or_default();
+        if effective == "BLENDER_EEVEE" && requested == "GPU" {
+            return Ok(None);
+        }
         if effective != "CYCLES" {
             return Err(invalid(
                 format!(
@@ -2654,7 +2657,8 @@ pub fn handle_frame(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Valu
         .map(str::to_string)
         .unwrap_or_else(|| rna_str(eng, "scene.render.engine").unwrap_or_default());
     // Read before the overrides go away: device restores the scene's own device on drop.
-    let (device_used, cpu_warning) = render_device_report(eng, &engine_name);
+    let (device_used, cpu_warning) =
+        render_device_report(eng, &engine_name, params["device"].as_str());
     drop(film);
     drop(camera);
     drop(device);
@@ -3059,7 +3063,7 @@ pub fn handle_contact_sheet(
     #[cfg(not(feature = "farm"))]
     let home_rendered = true;
     let first_render_in_session = home_rendered && note_engine_render(&engine_name) && !warmup;
-    let (_, cpu_warning) = render_device_report(eng, &engine_name);
+    let (_, cpu_warning) = render_device_report(eng, &engine_name, params["device"].as_str());
     if home_rendered {
         note_gpu_backend(eng);
     }
@@ -3350,11 +3354,11 @@ fn sheet_label_scale(
 
 fn sheet_label_position(params: &Value) -> Result<ba_imaging::LabelPosition, CommandError> {
     match get_str(params, "label_position")? {
-        None => Ok(ba_imaging::LabelPosition::Over),
+        None => Ok(ba_imaging::LabelPosition::default()),
         Some(raw) => ba_imaging::LabelPosition::parse(raw).ok_or_else(|| {
             invalid(
                 format!("Unknown label_position '{raw}'"),
-                "Use \"over\" (default), \"above\" (labels in a band above each tile) or \"none\".",
+                "Use \"above\" (default), \"over\" (labels on the tile) or \"none\".",
             )
         }),
     }
@@ -4142,7 +4146,7 @@ fn shot_tile_keys(
     let files = if farm_cache {
         #[cfg(feature = "farm")]
         crate::render_export::eligible(eng).map_err(str::to_owned)?;
-        crate::shots::tile_key(&("baku/render/1", render_device_report(eng, "CYCLES").0))
+        crate::shots::tile_key(&("baku/render/1", render_device_report(eng, "CYCLES", None).0))
     } else {
         crate::shots::external_files_stamp(eng)
     };
@@ -4525,30 +4529,41 @@ fn sequence_error(error: anyhow::Error) -> CommandError {
     }
 }
 
-/// Where a render with `engine` ran: Cycles' compute backend (CPU in a GPU-free session or when the
-/// scene asks for the CPU), GPU for EEVEE and Workbench. With it, for a GPU session's Cycles render
-/// that runs on the CPU only because `scene.cycles.device` says CPU (a GPU compute device resolved and
-/// switched on), the warning saying so: it reports and never blocks, and GPU-free sessions, CPU by
-/// design, get none. One read of the device state.
-fn render_device_report(eng: &BlenderEngine, engine: &str) -> (String, Option<String>) {
+/// AUTO follows the scene and the available backend. Explain CPU results
+/// without attributing a deliberate CPU override to a missing GPU.
+fn render_device_report(
+    eng: &BlenderEngine,
+    engine: &str,
+    requested: Option<&str>,
+) -> (String, Option<String>) {
     if engine != "CYCLES" {
         return ("GPU".into(), None);
     }
-    if !eng.gpu_enabled() {
+    if requested.is_some_and(|d| d.eq_ignore_ascii_case("CPU")) {
         return ("CPU".into(), None);
     }
     let state = cycles_device_state(eng);
-    let card = state.compute_type != "NONE" && state.devices_enabled > 0;
+    let card = eng.gpu_enabled() && state.compute_type != "NONE" && state.devices_enabled > 0;
     if card && state.scene_device == "GPU" {
         return (state.compute_type, None);
     }
-    let warning = (card && state.scene_device == "CPU").then(|| {
-        format!(
-            "Cycles rendered on the CPU because scene.cycles.device is 'CPU' (Blender's default), though this session has a {} GPU: set C.scene.cycles.device = 'GPU' to render on the card (saved with the file), or pass device GPU for one call.",
-            state.compute_type
-        )
-    });
-    ("CPU".into(), warning)
+    // An ordinary CPU scene in a CPU session, with no device request, is intentional.
+    if !card && requested.is_none() && state.scene_device == "CPU" {
+        return ("CPU".into(), None);
+    }
+    let reason = if state.scene_device == "CPU" {
+        "scene.cycles.device is 'CPU' (Blender's default); pass device GPU to request a GPU for one call"
+    } else if !eng.gpu_enabled() {
+        "GPU rendering is disabled in this session"
+    } else if state.compute_type == "NONE" {
+        "no Cycles GPU backend is active"
+    } else {
+        "no Cycles GPU devices are enabled"
+    };
+    (
+        "CPU".into(),
+        Some(format!("Cycles AUTO rendered on the CPU because {reason}.")),
+    )
 }
 
 /// Render selected frames to `frame_####.png`, one frame list per run, optional MP4.
@@ -4689,7 +4704,7 @@ pub fn handle_sequence(
         "BLENDER_EEVEE" => Some(or_scene(samples, "scene.eevee.taa_render_samples", 0)),
         _ => None,
     };
-    let (device, cpu_warning) = render_device_report(eng, &engine_name);
+    let (device, cpu_warning) = render_device_report(eng, &engine_name, params["device"].as_str());
     warnings.extend(cpu_warning);
     let scale = |v: i32| (i64::from(v) * i64::from(resolution[2]) / 100).max(1) as u32;
     let crop = rna_bool(eng, "scene.render.use_border") == Some(true)

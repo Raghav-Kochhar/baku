@@ -97,14 +97,16 @@ fn contact_sheet_tiles_follow_camera_markers_and_label_from_markers() {
     let scale = sheet["label_scale"].as_u64().unwrap() as u32;
     let header = ba_imaging::title_strip_height(Some("Camera markers"), scale);
     assert_eq!(sheet["width"], 3 * 160 + 4 * 2);
-    assert_eq!(sheet["height"], header + 90 + 2 * 2);
+    assert_eq!(sheet["label_position"], "above");
+    let band = ba_imaging::label_band_height(ba_imaging::LabelPosition::Above, scale);
+    assert_eq!(sheet["height"], header + band + 90 + 2 * 2);
 
     // Each tile shows its own marker camera: sample below the label strip.
     let img = image::open(&out).expect("open sheet").to_rgb8();
     let expect = ["red", "blue", "red"];
     for (i, want) in expect.iter().enumerate() {
         let x = 2 + i as u32 * 162 + 80;
-        let y = header + 2 + 70;
+        let y = header + band + 2 + 70;
         let [r, g, b] = img.get_pixel(x, y).0;
         let got = if r > 150 && b < 80 && g < 80 {
             "red"

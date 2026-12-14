@@ -33,6 +33,12 @@ pub fn specs() -> Vec<CommandSpec> {
                     "positions": {"type": "Float32Array", "description": "x, y, z per vertex."},
                     "face_vertices": {"type": "Int32Array", "description": "Every face's vertex indices, face after face."},
                     "face_sizes": {"type": "Int32Array", "description": "Vertices per face, at least 3 each, summing to face_vertices' length."},
+                    "material_indices": {"type": "Int32Array", "description": "One non-negative material slot index per face."},
+                    "uvs": {"type": "Float32Array", "description": "UV pairs in face_vertices order (two floats per corner)."},
+                    "uv_name": {"type": "string", "default": "UVMap", "description": "UV layer for uvs."},
+                    "colors": {"type": "Float32Array", "description": "Linear FLOAT_COLOR RGBA, four floats per face corner or vertex."},
+                    "color_domain": {"type": "string", "enum": ["CORNER", "POINT"], "default": "CORNER", "description": "CORNER follows face_vertices; POINT follows positions."},
+                    "color_name": {"type": "string", "default": "Color", "description": "Color attribute for colors."},
                     "smooth": {"type": "boolean", "default": false, "description": "Smooth shading."}
                 }
             }),

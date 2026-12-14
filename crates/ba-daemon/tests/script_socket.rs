@@ -127,6 +127,7 @@ fn client_scenario(socket: &Path) {
     ok(&mut stream, "scene.object_inspect", json!({"name": "E2"}));
     concurrent_clients(socket);
     ok(&mut stream, "scene.object_inspect", json!({"name": "E2"}));
+    mesh_attributes_round_trip(&mut stream);
     a_runs_edits_survive_save_and_reopen(socket);
     a_frame_read_is_evaluated_on_the_first_call(socket);
     a_program_file_runs_through_path(socket, socket.parent().expect("socket dir"));
@@ -450,4 +451,69 @@ return 'built';";
     assert_eq!(ctrl["fcurves"][0]["data_path"], json!("location"), "{ctrl}");
     assert_eq!(ctrl["fcurves"][0]["keyframe_count"], json!(400), "{ctrl}");
     let _ = fs::remove_file(&blend);
+}
+
+/// Two triangles sharing vertices but with independent UV/color corners.
+fn mesh_attributes_round_trip(stream: &mut ba_protocol::transport::Stream) {
+    let out = ok(
+        stream,
+        "script.run",
+        json!({"code": r#"
+const me = D.meshes.new("Panel");
+const ob = D.objects.new("Panel", me);
+C.scene.collection.objects.link(ob);
+me.materials.append(D.materials.new("Red"));
+me.materials.append(D.materials.new("Green"));
+await bulk.mesh_upload({
+    object: "Panel",
+    positions: new Float32Array([0,0,0, 1,0,0, 1,1,0, 0,1,0]),
+    face_vertices: new Int32Array([0,1,2, 0,2,3]),
+    face_sizes: new Int32Array([3,3]),
+    material_indices: new Int32Array([1,0]),
+    uvs: new Float32Array([0,0, 1,0, 1,1, 0.5,0, 1,1, 0,1]),
+    colors: new Float32Array([1,0,0,1, 1,0,0,1, 1,0,0,1, 0,1,0,0.5, 0,1,0,1, 0,1,0,1])
+});
+const data = D.objects["Panel"].data;
+const color = data.color_attributes["Color"];
+return {
+    materials: [...data.polygons].map(p => data.materials[p.material_index].name),
+    uv: [...data.uv_layers["UVMap"].uv[3].vector],
+    domain: color.domain, first: [...color.data[0].color], seam: [...color.data[3].color]
+};
+"#}),
+    );
+    assert_eq!(out["summary"]["calls"], 1, "{out}");
+    assert_eq!(
+        out["result"],
+        json!({"materials":["Green","Red"], "uv":[0.5,0],
+        "domain":"CORNER", "first":[1,0,0,1], "seam":[0,1,0,0.5]})
+    );
+
+    // Replacing the same mesh also supports named layers and the vertex domain.
+    let points = ok(
+        stream,
+        "script.run",
+        json!({"code": r#"
+const attributes = {
+    object: "Panel",
+    positions: new Float32Array([0,0,0, 1,0,0, 1,1,0, 0,1,0]),
+    face_vertices: new Int32Array([0,1,2, 0,2,3]),
+    face_sizes: new Int32Array([3,3]),
+    uv_name: "Layout", uvs: new Float32Array(12),
+    color_name: "Tint", color_domain: "POINT",
+    colors: new Float32Array([1,0,0,1, 0,1,0,1, 0,0,1,1, 0,0,0,1])
+};
+await bulk.mesh_upload(attributes);
+let failure;
+try { await bulk.mesh_upload({...attributes, colors: new Float32Array(24)}); }
+catch (e) { failure = e.code; }
+const data = D.objects["Panel"].data;
+const tint = data.color_attributes["Tint"];
+return [failure, data.uv_layers["Layout"].name, tint.domain, tint.data.length, [...tint.data[2].color]];
+"#}),
+    );
+    assert_eq!(
+        points["result"],
+        json!(["VALIDATION_ERROR", "Layout", "POINT", 4, [0, 0, 1, 1]])
+    );
 }

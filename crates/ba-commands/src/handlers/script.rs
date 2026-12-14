@@ -138,7 +138,7 @@ pub const MAX_AUTORUN_SOURCE_BYTES: usize = 16 << 20;
 mod post_files;
 
 /// The program's budget: timeout_ms, else config.default_timeout_ms. It bounds the run's own work,
-/// its wall time less what its commands wait for GPU admission.
+/// its wall time less GPU admission and initial Cycles kernel compilation waits.
 pub fn timeout_ms(params: &Value, config: &BaConfig) -> u64 {
     budget(params, config).0
 }
@@ -530,8 +530,10 @@ pub fn handle_run(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Value,
     if compact_take {
         compact_edit(&mut out);
     }
-    let waited =
-        Duration::from_secs_f64(out["summary"]["gpu_wait_ms"].as_f64().unwrap_or_default() / 1000.);
+    let waited = ["gpu_wait_ms", "kernel_compile_ms"]
+        .iter()
+        .map(|k| Duration::from_secs_f64(out["summary"][*k].as_f64().unwrap_or_default() / 1000.))
+        .sum::<Duration>();
     // The executor's RendererWait updates this same thread-local meter during
     // remote admission. A completed preview may therefore still have time to checkpoint.
     let meter = Arc::new(gpu::AdmissionWait::default());
@@ -568,7 +570,8 @@ pub fn handle_run(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Value,
     for (key, request, output) in steps {
         last = key;
         let step_start = Instant::now();
-        let queued = meter.total();
+        let queued = meter.slot_wait();
+        let compiled = meter.kernel_compile();
         let result = before_step().and_then(|()| {
             let mut run = || {
                 let value = gpu::with_admission_wait(Arc::clone(&meter), || {
@@ -658,6 +661,7 @@ pub fn handle_run(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Value,
                                     | "elapsed_ms"
                                     | "render_ms"
                                     | "gpu_wait_ms"
+                                    | "kernel_compile_ms"
                                     | "first_render_in_session"
                             )
                         }),
@@ -680,7 +684,11 @@ pub fn handle_run(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Value,
         }
         receipt["error"]["failed"] = json!(key);
         receipt["error"]["elapsed_ms"] = json!(step_start.elapsed().as_secs_f64() * 1000.);
-        receipt["error"]["gpu_wait_ms"] = json!((meter.total() - queued).as_secs_f64() * 1000.);
+        receipt["error"]["gpu_wait_ms"] = json!((meter.slot_wait() - queued).as_secs_f64() * 1000.);
+        let compile = meter.kernel_compile() - compiled;
+        if !compile.is_zero() {
+            receipt["error"]["kernel_compile_ms"] = json!(compile.as_secs_f64() * 1000.);
+        }
         break;
     }
     // A successful log row is the final publication. Budget its acknowledgement
@@ -707,12 +715,12 @@ pub fn handle_run(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Value,
             receipt = json!({"error":{"code":ErrorCode::ScriptError,"failed":last,
                 "message":"Post result exceeds max_result_mb; the edit and completed steps stand.",
                 "details":{"completed":completed},
-                "elapsed_ms":start.elapsed().as_secs_f64()*1000., "gpu_wait_ms":meter.total().as_secs_f64()*1000.}});
+                "elapsed_ms":start.elapsed().as_secs_f64()*1000., "gpu_wait_ms":meter.slot_wait().as_secs_f64()*1000.}});
         } else if let Err(err) = std::fs::write(&path, &bytes) {
             receipt = json!({"error":{"code":ErrorCode::InternalError,"failed":last,
                 "message":format!("Cannot write post result: {err}; the edit stands."),
                 "details":{"completed":completed},
-                "elapsed_ms":start.elapsed().as_secs_f64()*1000., "gpu_wait_ms":meter.total().as_secs_f64()*1000.}});
+                "elapsed_ms":start.elapsed().as_secs_f64()*1000., "gpu_wait_ms":meter.slot_wait().as_secs_f64()*1000.}});
         } else {
             let mut file = json!({"result_file":path,"result_bytes":bytes.len()});
             if let Some(error) = receipt.get("error") {
@@ -1739,6 +1747,12 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         face_vertices: Vec<i32>,
         face_sizes: Vec<i32>,
         smooth: bool,
+        material_indices: Option<Vec<i32>>,
+        uvs: Option<Vec<f32>>,
+        uv_name: String,
+        colors: Option<Vec<f32>>,
+        color_name: String,
+        color_domain: String,
     }
 
     #[derive(Default)]
@@ -2584,7 +2598,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         });
         let written: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
         // The budget is kept by the run's watcher ([`Budget`]), not the VM: the VM's clock counts
-        // the commands' GPU admission waits.
+        // GPU admission and kernel compilation waits.
         let limits = Limits {
             max_heap_bytes: Some(super::max_heap_mb(params) << 20),
             max_objects: Some(super::max_objects(params) as usize),
@@ -2702,7 +2716,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                 &run,
                 &shape,
                 started,
-                budget.waits.total(),
+                &budget.waits,
                 prep_ms,
             ),
             // Stopped by the watcher: its budget, or a cancel.
@@ -3227,9 +3241,94 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         }
     }
 
+    impl MeshArrays {
+        fn validate_attributes(&self) -> Result<(), &'static str> {
+            if let Some(indices) = &self.material_indices {
+                if indices.len() != self.face_sizes.len() {
+                    return Err("material_indices requires one index per face");
+                }
+                if indices.iter().any(|&i| i < 0) {
+                    return Err("material_indices must be non-negative");
+                }
+            }
+            let corners = self.face_vertices.len();
+            if let Some(uvs) = &self.uvs {
+                if uvs.len() != 2 * corners {
+                    return Err("uvs requires two floats per face corner");
+                }
+                if !uvs.iter().all(|v| v.is_finite()) {
+                    return Err("uvs must be finite");
+                }
+            }
+            if let Some(colors) = &self.colors {
+                let count = if self.color_domain == "POINT" {
+                    self.positions.len() / 3
+                } else {
+                    corners
+                };
+                if colors.len() != 4 * count {
+                    return Err(
+                        "colors requires four floats per vertex (POINT) or face corner (CORNER)",
+                    );
+                }
+                if !colors.iter().all(|v| v.is_finite()) {
+                    return Err("colors must be finite");
+                }
+                if self.uvs.is_some() && self.color_name == self.uv_name {
+                    return Err("uv_name and color_name must differ");
+                }
+            }
+            Ok(())
+        }
+
+        // The shim replaces geometry, including its attributes. Resolve fresh handles
+        // afterwards, writing each column with a single RNA foreach_set.
+        fn write_attributes(&mut self) -> Result<(), String> {
+            use crate::handlers::asset::rna::{Arg, R};
+            if self.material_indices.is_none() && self.uvs.is_none() && self.colors.is_none() {
+                return Ok(());
+            }
+            let data = R::data()?
+                .ptr("objects")?
+                .named(&self.object)?
+                .ok_or("uploaded object not found")?
+                .ptr("data")?;
+            if let Some(indices) = &mut self.material_indices {
+                data.ptr("polygons")?.put_ints("material_index", indices)?;
+            }
+            if let Some(uvs) = &mut self.uvs {
+                let layers = data.ptr("uv_layers")?;
+                let uv = match layers.named(&self.uv_name)? {
+                    Some(layer) => layer,
+                    None => layers.make("new", &[Arg::Str(&self.uv_name), Arg::Bool(false)])?,
+                };
+                uv.ptr("uv")?.put("vector", uvs)?;
+            }
+            if let Some(colors) = &mut self.colors {
+                let attrs = data.ptr("color_attributes")?;
+                let color = match attrs.named(&self.color_name)? {
+                    Some(layer) => layer,
+                    None => attrs.make(
+                        "new",
+                        &[
+                            Arg::Str(&self.color_name),
+                            Arg::Str("FLOAT_COLOR"),
+                            Arg::Str(&self.color_domain),
+                        ],
+                    )?,
+                };
+                color.ptr("data")?.put("color", colors)?;
+            }
+            Ok(())
+        }
+    }
+
     /// Replace a mesh object's geometry from flat arrays (xyz per vertex; face vertex
     /// indices and per-face sizes), without JSON.
-    fn mesh_upload(ctx: &mut CommandContext<'_>, mesh: &MeshArrays) -> Result<Value, CommandError> {
+    fn mesh_upload(
+        ctx: &mut CommandContext<'_>,
+        mut mesh: MeshArrays,
+    ) -> Result<Value, CommandError> {
         let invalid = |message: &str| bulk_invalid("bulk.mesh_upload", message);
         if !mesh.positions.len().is_multiple_of(3) {
             return Err(invalid("positions length must be a multiple of 3"));
@@ -3250,6 +3349,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         {
             return Err(invalid("face_vertices holds an index outside positions"));
         }
+        mesh.validate_attributes().map_err(invalid)?;
         // Mesh topology cannot be written into an override operation.
         // A save/reopen would silently replace it with the library topology.
         let key = crate::handlers::scene::rna_key(&mesh.object);
@@ -3277,6 +3377,8 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         if !mesh.smooth {
             crate::handlers::mesh::set_smooth(ctx.engine, &mesh.object, false)?;
         }
+        mesh.write_attributes()
+            .map_err(|message| invalid(&message))?;
         Ok(json!({"object": mesh.object, "vertices": vertices, "polygons": mesh.face_sizes.len()}))
     }
 
@@ -3894,12 +3996,8 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         })
     }
 
-    /// The run's budget (timeout_ms): its wall time less what its commands waited for GPU
-    /// admission (slot and VRAM), which the caller does not control. Kept by ba, not by the VM,
-    /// whose clock cannot leave the waits out.
-    /// The run's budget (timeout_ms): its wall time less what its commands waited for GPU
-    /// admission (slot and VRAM), which the caller does not control. Kept by ba, not by the VM,
-    /// whose clock cannot leave the waits out.
+    /// Wall time less slot/VRAM admission and cold Cycles kernel compilation.
+    /// Kept by ba, not by the VM, whose clock cannot leave the waits out.
     pub(super) struct Budget {
         ms: u64,
         from: &'static str,
@@ -3909,7 +4007,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
     }
 
     impl Budget {
-        /// The run's own work so far: its wall time less the GPU admission waits.
+        /// The run's own work so far: its wall time less GPU waits.
         fn work(&self) -> Duration {
             self.started.elapsed().saturating_sub(self.waits.total())
         }
@@ -3932,10 +4030,11 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         }
 
         /// The TIMEOUT of a run stopped by its budget, the elapsed time split into its own work
-        /// and the GPU admission wait left out of it.
+        /// and the GPU waits left out of it.
         fn timed_out(&self, stats: &Stats, shape: &Shape) -> CommandError {
             let elapsed = self.started.elapsed();
-            let waited = self.waits.total().min(elapsed);
+            let waited = self.waits.slot_wait().min(elapsed);
+            let compile = self.waits.kernel_compile().min(elapsed - waited);
             let ms = |d: Duration| round3(d.as_secs_f64() * 1000.0);
             let (budget, from) = (self.ms, self.from);
             let raise = match from {
@@ -3943,28 +4042,57 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                 _ => "pass timeout_ms, or raise config.default_timeout_ms (config.set)",
             };
             let errors: u64 = stats.commands.values().map(|c| c.1).sum();
-            CommandError::new(
-                ErrorCode::Timeout,
-                format!(
-                    "{}: its own work reached its budget, {from} = {budget} ms: {} ms elapsed, of which {} ms waiting for GPU admission (not counted).",
-                    shape.program,
-                    ms(elapsed),
-                    ms(waited),
-                ),
-            )
-            .with_hint(format!(
-                "{raise}. Waiting for GPU admission does not count; only this budget stops a run: the client waits as long as it works."
-            ))
-            .with_details(json!({
+            let mut details = json!({
                 "kind": "TimeoutExceeded",
                 "timeout_ms": budget,
                 "timeout_from": from,
                 "elapsed_ms": ms(elapsed),
                 "gpu_wait_ms": ms(waited),
-                "work_ms": ms(elapsed - waited),
+                "work_ms": ms(elapsed - waited - compile),
                 "summary": {"calls": stats.count, "errors": errors},
-            }))
+            });
+            if !compile.is_zero() {
+                details["kernel_compile_ms"] = json!(ms(compile));
+            }
+            CommandError::new(
+                ErrorCode::Timeout,
+                format!(
+                    "{}: its own work reached its budget, {from} = {budget} ms: {} ms elapsed, of which {} ms waiting for GPU admission or kernel compilation (not counted).",
+                    shape.program,
+                    ms(elapsed),
+                    ms(waited + compile),
+                ),
+            )
+            .with_hint(format!(
+                "{raise}. Waiting for GPU admission or kernel compilation does not count; only this budget stops a run: the client waits as long as it works."
+            ))
+            .with_details(details)
         }
+    }
+
+    #[test]
+    fn kernel_compile_pauses_script_work_until_rendering_resumes() {
+        use crate::handlers::gpu;
+        // Backdate both clocks instead of sleeping or relying on a cold Metal cache.
+        let start = Instant::now() - Duration::from_secs(240);
+        let mut budget = Budget {
+            ms: 180_000,
+            from: "timeout_ms",
+            started: start,
+            waits: Arc::default(),
+            spent: AtomicBool::new(false),
+        };
+        gpu::with_admission_wait(Arc::clone(&budget.waits), || {
+            let mut renderer = gpu::RendererWait::default();
+            renderer.progress_at(gpu::KERNEL_COMPILE, None, start);
+            assert!(!budget.spent());
+            renderer.progress("running", None);
+            assert!(!budget.spent());
+            assert_eq!(budget.waits.slot_wait(), Duration::ZERO);
+            assert!(budget.waits.kernel_compile() >= Duration::from_secs(240));
+            budget.started -= Duration::from_secs(181);
+            assert!(budget.spent());
+        });
     }
 
     thread_local! {
@@ -4362,7 +4490,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                 "bulk.mesh_upload",
                 call.location(),
                 Box::new(move |ctx| {
-                    mesh.and_then(|mesh| mesh_upload(ctx, &mesh))
+                    mesh.and_then(|mesh| mesh_upload(ctx, mesh))
                         .map(Reply::Json)
                 }),
             )
@@ -4662,6 +4790,12 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
     /// The checked argument of `bulk.mesh_upload`.
     fn mesh_arrays(arg: &HostValue) -> MeshArrays {
         let field = |key: &str| arg.get(key);
+        let text = |key, default| {
+            field(key)
+                .and_then(HostValue::as_str)
+                .unwrap_or(default)
+                .to_owned()
+        };
         MeshArrays {
             object: string_field(arg, "object"),
             positions: typed(field("positions"), TypedKind::F32, f32::from_le_bytes)
@@ -4671,7 +4805,41 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
             face_sizes: typed(field("face_sizes"), TypedKind::I32, i32::from_le_bytes)
                 .unwrap_or_default(),
             smooth: matches!(field("smooth"), Some(HostValue::Bool(true))),
+            material_indices: typed(
+                field("material_indices"),
+                TypedKind::I32,
+                i32::from_le_bytes,
+            ),
+            uvs: typed(field("uvs"), TypedKind::F32, f32::from_le_bytes),
+            uv_name: text("uv_name", "UVMap"),
+            colors: typed(field("colors"), TypedKind::F32, f32::from_le_bytes),
+            color_name: text("color_name", "Color"),
+            color_domain: text("color_domain", "CORNER"),
         }
+    }
+
+    #[test]
+    fn mesh_attribute_lengths_follow_their_domains() {
+        let mut mesh = mesh_arrays(&HostValue::Object(vec![]));
+        mesh.positions = vec![0.; 12];
+        mesh.face_vertices = vec![0, 1, 2, 0, 2, 3];
+        mesh.face_sizes = vec![3, 3];
+        mesh.material_indices = Some(vec![0]);
+        assert!(
+            mesh.validate_attributes()
+                .unwrap_err()
+                .contains("material_indices")
+        );
+        mesh.material_indices = Some(vec![0, 1]);
+        mesh.uvs = Some(vec![0.; 8]);
+        assert!(mesh.validate_attributes().unwrap_err().contains("uvs"));
+        mesh.uvs = Some(vec![0.; 12]);
+        mesh.colors = Some(vec![1.; 16]);
+        assert!(mesh.validate_attributes().unwrap_err().contains("colors"));
+        mesh.color_domain = "POINT".into();
+        mesh.validate_attributes().unwrap();
+        mesh.colors = Some(vec![1.; 24]);
+        assert!(mesh.validate_attributes().is_err());
     }
 
     /// A typed array of `kind`, copied out of the program's buffer once.
@@ -7371,7 +7539,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         run: &RunState,
         shape: &Shape,
         started: Instant,
-        gpu_wait: Duration,
+        waits: &crate::handlers::gpu::AdmissionWait,
         prep: Duration,
     ) -> Result<Value, CommandError> {
         let logs: Vec<String> = outcome.log_lines();
@@ -7382,14 +7550,19 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         // taken before them would be short of what the client waited for. prep_ms says how much of
         // it preparation was.
         let summary = |elapsed: std::time::Duration| {
-            json!({
+            let mut summary = json!({
                 "calls": stats.count,
                 "errors": errors,
                 "logs": logs.len(),
                 "elapsed_ms": round3(elapsed.as_secs_f64() * 1000.0),
                 "prep_ms": round3(prep.as_secs_f64() * 1000.0),
-                "gpu_wait_ms": round3(gpu_wait.as_secs_f64() * 1000.0),
-            })
+                "gpu_wait_ms": round3(waits.slot_wait().as_secs_f64() * 1000.0),
+            });
+            let compile = waits.kernel_compile();
+            if !compile.is_zero() {
+                summary["kernel_compile_ms"] = json!(round3(compile.as_secs_f64() * 1000.));
+            }
+            summary
         };
         let detail = || {
             let mut commands = Map::new();
@@ -7480,7 +7653,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                     (_, Some(hint)) => Some(hint),
                     // The message names the setting that raises a limit; a hint adds only another way.
                     (DiagnosticKind::ObjectLimitExceeded, None) => Some(
-                        "Keep bulk data in typed arrays (one object each): build meshes with bulk.mesh_upload, and write UVs and other per-loop data with foreach_set."
+                        "Keep bulk data in typed arrays (one object each): use bulk.mesh_upload for geometry, material_indices, uvs and colors; write other per-loop data with foreach_set."
                             .to_string(),
                     ),
                     (

@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": MAX_TIMEOUT_MS,
-                    "description": "Budget of the run's own work: its wall time, commands included, less what they wait for GPU admission. A program past it stops with TIMEOUT (which splits the elapsed time) and is rolled back; post steps do not start after that budget, and a running step finishes. Defaults to config.default_timeout_ms. The only limit on a run's length: the client waits as long as it works. On the CLI it follows the command: ba script --timeout_ms N."
+                    "description": "Budget of the run's own work: its wall time, commands included, less GPU admission and initial Cycles kernel compilation waits. A program past it stops with TIMEOUT (which splits the elapsed time) and is rolled back; post steps do not start after that budget, and a running step finishes. Defaults to config.default_timeout_ms. The only limit on a run's length: the client waits as long as it works. On the CLI it follows the command: ba script --timeout_ms N."
                 },
                 "max_heap_mb": {
                     "type": "integer",
@@ -167,6 +167,7 @@ pub fn specs() -> Vec<CommandSpec> {
                         "logs": {"type": "integer", "minimum": 0, "description": "console lines, in detail.logs."},
                         "elapsed_ms": {"type": "number", "description": "Wall time of the whole run: reading, lowering and compiling the entry and its imports, then the program."},
                         "prep_ms": {"type": "number", "minimum": 0, "description": "Of elapsed_ms, the preparation before the program ran: reading the source, lowering it and compiling it and the modules it imported (detail.modules.compile_ms overlaps this)."},
+                        "kernel_compile_ms": {"type": "number", "description": "Time waiting for initial Cycles kernel compilation, when nonzero; excluded from timeout_ms."},
                         "gpu_wait_ms": {"type": "number", "minimum": 0, "description": "Of elapsed_ms, the time its commands waited for GPU admission (slot and VRAM); not counted against timeout_ms."}
                     },
                     "required": ["calls", "errors", "logs", "elapsed_ms", "prep_ms", "gpu_wait_ms"]
@@ -195,6 +196,7 @@ pub fn specs() -> Vec<CommandSpec> {
                                 "details": {},
                                 "elapsed_ms":{"type":"number"},
                                 "gpu_wait_ms":{"type":"number"},
+                                "kernel_compile_ms":{"type":"number"},
                                 "failed": {"type": "string", "enum": ["inspect", "save", "preview", "checkpoint", "log"]},
                                 "code": {"type": "string"},
                                 "message": {"type": "string"},

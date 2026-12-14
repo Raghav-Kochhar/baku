@@ -36,7 +36,7 @@ fn job_fields() -> serde_json::Map<String, Value> {
         "frames_done": {"type": "integer", "minimum": 0, "description": "Frames, or steps for non-render jobs, completed so far."},
         "total_frames": {"type": "integer", "minimum": 0, "description": "0 when the job is not frame-based."},
         "frame": {"type": "integer", "description": "Last frame or step recorded in progress; 0 before the first progress event."},
-        "stage": {"type": "string", "description": "Current stage label: queued, running, gpu_wait (queued for GPU admission; gpu_queue says where), step, render, cancelling, succeeded, failed, cancelled."},
+        "stage": {"type": "string", "description": "Current stage label: queued, running, kernel_compile (waiting for Cycles GPU kernels), gpu_wait (queued for GPU admission; gpu_queue says where), step, render, cancelling, succeeded, failed, cancelled."},
         "cancel_requested": {"type": "boolean", "description": "True once a cancel request was accepted; a running job may still be finishing it."},
         "session_id": {"type": "string", "description": "Daemon session that owns the job."},
         "created_at": {"type": "number", "description": "Unix epoch seconds when the job was enqueued."},

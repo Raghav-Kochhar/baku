@@ -113,11 +113,12 @@ fn rs11_gpu_render_suite() {
         "render.frame",
         json!({
             "frame": 15, "width": 160, "height": 90, "samples": 2,
-            "engine": "BLENDER_EEVEE",
+            "engine": "BLENDER_EEVEE", "device": "GPU",
             "file_format": "JPEG", "path": p("frame_jpeg")
         }),
     );
     assert_eq!(jpeg["file_format"], "JPEG");
+    assert_eq!(jpeg["device"], "GPU");
     assert!(std::path::Path::new(jpeg["path"].as_str().unwrap()).is_file());
     assert_eq!(jpeg["preview"]["mime"], "image/jpeg");
 
@@ -136,7 +137,7 @@ fn rs11_gpu_render_suite() {
     assert_eq!(sheet["cols"], 3);
     assert_eq!(sheet["rows"], 2);
     assert_eq!(sheet["width"], 968);
-    assert_eq!(sheet["height"], 366);
+    assert_eq!(sheet["height"], 410);
     assert_eq!(sheet["stats"]["is_blank"], false);
 
     // Non-uniform key frames still use one anim call when the gcd stays tight.

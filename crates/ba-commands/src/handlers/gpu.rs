@@ -48,7 +48,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// GPU module info (backend, vendor, renderer) once session.ping init_gpu has read it.
 static GPU_INFO: OnceLock<Value> = OnceLock::new();
@@ -343,6 +343,7 @@ struct Scope {
     settings: Option<Settings>,
     held: Option<Admission>,
     waited: Duration,
+    kernel_compile: Duration,
     report: Option<Map<String, Value>>,
 }
 
@@ -402,34 +403,60 @@ pub fn process_vram_mib() -> Option<u64> {
     own_vram_mib()
 }
 
-/// How long the commands of one run (a script) waited for GPU admission, slot and VRAM, a wait in
-/// progress included: what a run's budget leaves out. Readable from any thread.
-#[derive(Default)]
-pub struct AdmissionWait {
-    waited_us: AtomicU64,
-    since: Mutex<Option<std::time::Instant>>,
+/// The waits excluded from script work. There is only one active wait:
+/// compilation finishes before the render requests its slot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WaitKind {
+    Slot,
+    Kernels,
 }
 
-impl AdmissionWait {
-    pub fn total(&self) -> Duration {
-        let waiting = self
-            .since
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .map_or(Duration::ZERO, |since| since.elapsed());
-        Duration::from_micros(self.waited_us.load(Ordering::SeqCst)) + waiting
-    }
+#[derive(Default, Clone, Copy)]
+struct WaitTimes {
+    slots: Duration,
+    kernels: Duration,
+    active: Option<(WaitKind, Instant)>,
+}
 
-    fn begin(&self) {
-        *self.since.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
-    }
-
-    fn end(&self) {
-        let mut since = self.since.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(began) = since.take() {
-            self.waited_us
-                .fetch_add(began.elapsed().as_micros() as u64, Ordering::SeqCst);
+impl WaitTimes {
+    fn finish(&mut self) {
+        if let Some((kind, start)) = self.active.take() {
+            match kind {
+                WaitKind::Slot => self.slots += start.elapsed(),
+                WaitKind::Kernels => self.kernels += start.elapsed(),
+            }
         }
+    }
+}
+
+/// The watcher and actor see the same clock, including an in-progress wait.
+#[derive(Default)]
+pub struct AdmissionWait(Mutex<WaitTimes>);
+
+impl AdmissionWait {
+    fn snapshot(&self) -> WaitTimes {
+        let mut times = *self.0.lock().unwrap_or_else(|e| e.into_inner());
+        times.finish();
+        times
+    }
+
+    pub fn total(&self) -> Duration {
+        let times = self.snapshot();
+        times.slots + times.kernels
+    }
+
+    pub fn slot_wait(&self) -> Duration {
+        self.snapshot().slots
+    }
+
+    pub fn kernel_compile(&self) -> Duration {
+        self.snapshot().kernels
+    }
+
+    fn set(&self, active: Option<(WaitKind, Instant)>) {
+        let mut times = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        times.finish();
+        times.active = active;
     }
 }
 
@@ -438,29 +465,41 @@ thread_local! {
     static METER: RefCell<Option<std::sync::Arc<AdmissionWait>>> = const { RefCell::new(None) };
 }
 
-/// Propagate a render lane's admission wait to the author's live
-/// status and script budget. Drop clears it on cancellation or IPC loss.
+pub const KERNEL_COMPILE: &str = "kernel_compile";
+
+/// Propagate a render lane's wait to the author's script budget. Only slot
+/// waits have a queue position. Drop clears both on cancellation or IPC loss.
 #[derive(Default)]
-pub struct RendererWait(Option<std::time::Instant>);
+pub struct RendererWait(Option<(WaitKind, Instant)>);
+
 impl RendererWait {
     pub fn update(&mut self, row: Option<Value>) {
-        if let Some(row) = row {
-            let start = *self.0.get_or_insert_with(|| {
-                METER.with_borrow(|meter| {
-                    if let Some(m) = meter {
-                        m.begin()
-                    }
-                });
-                std::time::Instant::now()
-            });
-            set_waiting(start, Some(row));
-        } else if let Some(start) = self.0.take() {
+        self.progress("", row);
+    }
+
+    pub fn progress(&mut self, stage: &str, row: Option<Value>) {
+        self.progress_at(stage, row, Instant::now());
+    }
+
+    pub(super) fn progress_at(&mut self, stage: &str, row: Option<Value>, now: Instant) {
+        let kind = if stage == KERNEL_COMPILE {
+            Some(WaitKind::Kernels)
+        } else {
+            row.as_ref().map(|_| WaitKind::Slot)
+        };
+        if self.0.map(|(kind, _)| kind) != kind {
+            if let Some((WaitKind::Slot, start)) = self.0 {
+                set_waiting(start, None);
+            }
+            self.0 = kind.map(|kind| (kind, now));
             METER.with_borrow(|meter| {
-                if let Some(m) = meter {
-                    m.end()
+                if let Some(meter) = meter {
+                    meter.set(self.0);
                 }
             });
-            set_waiting(start, None);
+        }
+        if let Some((WaitKind::Slot, start)) = self.0 {
+            set_waiting(start, row);
         }
     }
 }
@@ -468,6 +507,36 @@ impl Drop for RendererWait {
     fn drop(&mut self) {
         self.update(None)
     }
+}
+
+/// Metal warms asynchronously. Wait before taking a slot, while its state
+/// still distinguishes compilation from real frame work. A failed warm-up
+/// leaves the ordinary render path responsible for reporting device errors.
+pub(super) fn wait_for_kernels() -> Result<(), CommandError> {
+    if blender_sys::cycles_kernels_state() != "compiling" {
+        return Ok(());
+    }
+    let start = std::time::Instant::now();
+    let mut wait = RendererWait::default();
+    wait.progress_at(KERNEL_COMPILE, None, start);
+    cmd_jobs::stage(KERNEL_COMPILE);
+    while blender_sys::cycles_kernels_state() == "compiling" {
+        if cmd_jobs::is_cancelled() {
+            return Err(CommandError::new(
+                ErrorCode::JobCancelled,
+                "Cancelled waiting for Cycles kernels",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    drop(wait);
+    SCOPE.with_borrow_mut(|scope| {
+        if let Some(scope) = scope {
+            scope.kernel_compile += start.elapsed();
+        }
+    });
+    cmd_jobs::stage("running");
+    Ok(())
 }
 
 /// Run `f` with `meter` counting this thread's GPU admission waits.
@@ -506,26 +575,29 @@ pub fn run_command(
             settings,
             held: None,
             waited: Duration::ZERO,
+            kernel_compile: Duration::ZERO,
             report: None,
         })
     });
     let guard = ScopeGuard;
-    let result = f();
+    let mut result = f();
     let scope = SCOPE.with(|s| s.borrow_mut().take());
     drop(guard);
     let Some(mut scope) = scope else {
         return result;
     };
     drop(scope.held.take());
-    match (result, scope.report) {
-        (Ok(Value::Object(mut map)), Some(report)) => {
-            let wait_ms = (scope.waited.as_secs_f64() * 1e6).round() / 1000.0;
-            map.insert("gpu_wait_ms".into(), json!(wait_ms));
-            map.insert("gpu_slot".into(), Value::Object(report));
-            Ok(Value::Object(map))
+    if let Ok(Value::Object(map)) = &mut result {
+        let ms = |duration: Duration| json!((duration.as_secs_f64() * 1e6).round() / 1000.0);
+        if !scope.kernel_compile.is_zero() {
+            map.insert("kernel_compile_ms".into(), ms(scope.kernel_compile));
         }
-        (result, _) => result,
+        if let Some(report) = scope.report {
+            map.insert("gpu_wait_ms".into(), ms(scope.waited));
+            map.insert("gpu_slot".into(), Value::Object(report));
+        }
     }
+    result
 }
 
 /// This command's renders do not use the GPU, so they take no slot and never queue for
@@ -589,7 +661,7 @@ pub fn acquire() -> Result<(), CommandError> {
     let started = std::time::Instant::now();
     let meter = METER.with(|m| m.borrow().clone());
     if let Some(meter) = &meter {
-        meter.begin();
+        meter.set(Some((WaitKind::Slot, started)));
     }
     let mut waited = false;
     let result = gpu_slot::acquire(&request, &mut probe, cmd_jobs::is_cancelled, |waiting| {
@@ -598,7 +670,7 @@ pub fn acquire() -> Result<(), CommandError> {
         waited = true;
     });
     if let Some(meter) = &meter {
-        meter.end();
+        meter.set(None);
     }
     set_waiting(started, None);
     let admission = match result {

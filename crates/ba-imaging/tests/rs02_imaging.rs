@@ -348,21 +348,21 @@ fn contact_sheet_layout_colors_and_labels() {
     let out = dir.path().join("sheet.png");
     let info = compose_contact_sheet(&tiles, 3, 2, 1, &out).expect("compose");
     assert_eq!(info.width, 968);
-    assert_eq!(info.height, 366);
+    assert_eq!(info.height, 388);
     assert_eq!((info.cols, info.rows, info.tiles), (3, 2, 6));
     assert_eq!(info.bytes, std::fs::metadata(&out).unwrap().len());
 
     let sheet = image::open(&out).expect("open sheet").to_rgb8();
-    assert_eq!(sheet.dimensions(), (968, 366));
+    assert_eq!(sheet.dimensions(), (968, 388));
     assert_eq!(sheet.get_pixel(0, 0).0, [12, 12, 14]);
-    assert_eq!(sheet.get_pixel(967, 365).0, [12, 12, 14]);
+    assert_eq!(sheet.get_pixel(967, 387).0, [12, 12, 14]);
 
     // Tile centres keep the source colours (labels never reach the centre).
     for (i, color) in colors.iter().enumerate() {
         let col = (i % 3) as u32;
         let row = (i / 3) as u32;
         let cx = 2 + col * 322 + 160;
-        let cy = 2 + row * 182 + 90;
+        let cy = 2 + row * 193 + 11 + 90;
         assert_eq!(sheet.get_pixel(cx, cy).0, *color, "tile {i} centre");
     }
 
@@ -370,7 +370,7 @@ fn contact_sheet_layout_colors_and_labels() {
     let label = [255u8, 237, 140];
     for i in 0..6u32 {
         let x0 = 2 + (i % 3) * 322;
-        let y0 = 2 + (i / 3) * 182;
+        let y0 = 2 + (i / 3) * 193;
         assert_eq!(sheet.get_pixel(x0 + 1, y0 + 1).0, [5, 5, 6], "plate {i}");
         let mut glyph_pixels = 0;
         for y in y0..y0 + 14 {
@@ -397,7 +397,7 @@ fn contact_sheet_auto_scale_is_readable() {
     let info = compose_contact_sheet(&tiles, 0, 2, 0, &out).expect("compose auto");
     assert_eq!(
         (info.width, info.height, info.cols, info.rows),
-        (324, 184, 1, 1)
+        (324, 206, 1, 1)
     );
 
     let sheet = image::open(&out).expect("open").to_rgb8();
@@ -412,7 +412,7 @@ fn contact_sheet_auto_scale_is_readable() {
     }
     assert!(
         glyph_pixels >= 200,
-        "auto label scale should be 4, got {glyph_pixels} pixels"
+        "auto label scale should be 2, got {glyph_pixels} pixels"
     );
 }
 
@@ -533,13 +533,14 @@ fn contact_sheet_custom_labels_strip_and_title_header() {
     let opts = ContactSheetOptions {
         cols: 2,
         title: Some("Lens sweep".to_string()),
+        label_position: LabelPosition::Over,
         ..ContactSheetOptions::default()
     };
     let info = compose_contact_sheet_rgb8(tiles, &opts, &out).expect("compose");
     let scale = auto_label_scale(480, 270);
-    assert_eq!(scale, 6);
+    assert_eq!(scale, 3);
     let header = title_strip_height(Some("Lens sweep"), scale);
-    assert_eq!(header, 66);
+    assert_eq!(header, 33);
     assert_eq!((info.width, info.height), (966, header + 546));
     assert_eq!(info.bytes, std::fs::metadata(&out).unwrap().len());
 
@@ -570,7 +571,7 @@ fn contact_sheet_custom_labels_strip_and_title_header() {
         "strip spans cell"
     );
     assert!(count(2, y0, 482, y0 + 60) > 200, "18mm label glyphs");
-    // The long label is shrunk to fit; its tail still lands inside the cell.
+    // The long label fits at the automatic scale; its tail still lands inside the cell.
     assert!(
         count(484 + 300, y0, 484 + 480, y0 + 40) > 20,
         "long label tail"
@@ -643,7 +644,7 @@ fn contact_sheet_label_position_above_keeps_tiles_intact() {
         (0..h).all(|y| (0..w).all(|x| sheet.get_pixel(x0 + x, y0 + y) == img.get_pixel(x, y)))
     };
 
-    // Over (default): label strips cover the top of the tile.
+    // Over: label strips cover the top of the tile.
     let (info, over) = compose(LabelPosition::Over, None);
     assert_eq!(
         (info.width, info.height),
@@ -651,6 +652,10 @@ fn contact_sheet_label_position_above_keeps_tiles_intact() {
     );
     assert!(!tile_matches(&over, &images[0], border, border));
 
+    assert_eq!(
+        ContactSheetOptions::default().label_position,
+        LabelPosition::Above
+    );
     // Above: each row grows by the band; the tile area equals the rendered tile.
     let band = label_band_height(LabelPosition::Above, scale);
     assert_eq!(band, 22);

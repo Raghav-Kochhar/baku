@@ -229,9 +229,13 @@ impl Lane {
                 }
                 Message::Progress(e, queue) => {
                     if let Some(watch) = watch.as_deref_mut() {
-                        watch.progress(self.clock.now(), &e, queue.is_some());
+                        watch.progress(
+                            self.clock.now(),
+                            &e,
+                            queue.is_some() || e.stage == gpu::KERNEL_COMPILE,
+                        );
                     }
-                    admission.update(queue);
+                    admission.progress(&e.stage, queue);
                     if let Some(scope) = jobs::current_scope() {
                         if e.stage == "render" || e.stage == render::CACHE_HIT_STAGE {
                             scope.record_frame_stage(

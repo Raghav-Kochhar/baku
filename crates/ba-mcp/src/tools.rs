@@ -523,6 +523,11 @@ pub fn output_schema(spec: &CommandSpec) -> Value {
         _ => Map::new(),
     };
     merge_root_alternatives(&mut root, true);
+    // Cold-start diagnostics remain discoverable in ba_describe. The projected
+    // schema is open, so a render can still return them on first use.
+    if let Some(Value::Object(props)) = root.get_mut("properties") {
+        props.remove("kernel_compile_ms");
+    }
     let mut schema = slim(&Value::Object(root), 0, &mut BTreeSet::new(), OUTPUT);
     schema["type"] = json!("object");
     // An addressed tool's result may name its session; a creation tool's result must.

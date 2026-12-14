@@ -116,10 +116,10 @@ enum TileText {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LabelPosition {
     /// On a dark strip/plate over the top of the tile (covers tile pixels).
-    #[default]
     Over,
     /// In a dedicated band above each tile; the tile stays fully visible and
     /// every row grows by label_band_height.
+    #[default]
     Above,
     /// No tile labels.
     None,
@@ -206,7 +206,7 @@ impl Default for ContactSheetOptions {
             draw_labels: true,
             max_pixels: DEFAULT_MAX_PIXELS,
             title: None,
-            label_position: LabelPosition::Over,
+            label_position: LabelPosition::default(),
             alpha: false,
         }
     }
@@ -233,9 +233,9 @@ pub fn frame_label(frame: i64) -> String {
     }
 }
 
-/// Automatic label scale for a cell: readable at the default 320x180 tile.
+/// Two pixels per font dot at 320x180, four at 640x360 (about 26 glyphs before shrinking).
 pub fn auto_label_scale(cell_w: u32, cell_h: u32) -> u32 {
-    (cell_w / 80).min(cell_h / 45).max(1)
+    (cell_w / 160).min(cell_h / 90).max(1)
 }
 
 /// Height of the title header strip for a resolved label scale (0 without a
@@ -747,6 +747,14 @@ fn draw_label(
 #[cfg(test)]
 mod tests {
     use super::fit_text;
+
+    #[test]
+    fn medium_camera_title_fits_without_clipping() {
+        let scale = super::auto_label_scale(640, 360);
+        assert_eq!(scale, 4);
+        let title = "Camera 03 - Courtyard tracking shot";
+        assert_eq!(fit_text(title, 640 - 4 * i64::from(scale), scale).0, title);
+    }
 
     #[test]
     fn fit_text_shrinks_then_clips() {

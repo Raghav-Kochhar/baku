@@ -109,6 +109,10 @@ fn with_render_status(mut spec: CommandSpec) -> CommandSpec {
             continue;
         }
         props.insert(
+            "kernel_compile_ms".into(),
+            serde_json::json!({"type":"number", "description":"Wait for initial Cycles GPU kernel compilation, only when nonzero. Excluded from script.run timeout_ms."}),
+        );
+        props.insert(
             "gpu_wait_ms".into(),
             serde_json::json!({
                 "type": "number",

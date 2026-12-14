@@ -150,11 +150,11 @@ fn preset_schema() -> Value {
 /// Per-call Cycles device of render.frame, render.contact_sheet and render.sequence.
 fn device_schema() -> Value {
     json!({
-        "title": "Cycles only",
+        "title": "Render device",
         "type": "string",
         "enum": ["AUTO", "GPU", "CPU"],
         "default": "AUTO",
-        "description": "Processor this Cycles render runs on, whatever the session's device (config cycles_device, session.info gpu.cycles_device) and the scene's cycles.device are. AUTO: that device. CPU: render on the CPU, taking no GPU slot and not waiting for GPU admission, so it goes ahead while other sessions hold the slots. GPU: a Cycles GPU backend (OPTIX, CUDA, HIP, METAL, ONEAPI), INVALID_STATE when none is usable. Cycles only: with EEVEE or Workbench (GPU engines) anything but AUTO fails. The override leaves the scene unchanged."
+        "description": "Processor this Cycles render runs on, whatever the session's device (config cycles_device, session.info gpu.cycles_device) and the scene's cycles.device are. AUTO: that device. CPU: render on the CPU, taking no GPU slot and not waiting for GPU admission, so it goes ahead while other sessions hold the slots. GPU: a Cycles GPU backend (OPTIX, CUDA, HIP, METAL, ONEAPI), INVALID_STATE when none is usable. AUTO reports why Cycles ran on CPU. EEVEE accepts GPU or AUTO; Workbench accepts AUTO. The override leaves the scene unchanged."
     })
 }
 
@@ -427,7 +427,7 @@ pub fn specs() -> Vec<CommandSpec> {
                         "maxItems": 512,
                         "description": "One label per rendered frame, in the order of frames (or of the frames sampled by count), drawn instead of the frame number; an empty string keeps the number. Length mismatch raises VALIDATION_ERROR. The pixel font covers A-Z, a-z, 0-9 and common punctuation."
                     },
-                    "label_position": {"type": "string", "enum": ["over", "above", "none"], "default": "over", "description": "Label placement: over = dark strip over the top of each tile; above = band above each tile, leaving the render visible; none = not drawn, 'labels' still reported."},
+                    "label_position": {"type": "string", "enum": ["over", "above", "none"], "default": "above", "description": "Label placement: over = dark strip over the top of each tile; above = band above each tile, leaving the render visible; none = not drawn, 'labels' still reported."},
                     "labels_from_markers": {"type": "boolean", "default": false, "description": "Label each tile with the name of the timeline marker at or before its frame, falling back to the frame number before the first marker and for unnamed markers; ignored when labels is given. Not combinable with shots."},
                     "title": {"type": "string", "maxLength": 200, "description": "Title drawn centred in a dark header strip across the top of the sheet; adds 11 x label_scale pixels of height."},
                     "warmup": {"type": "boolean", "default": false, "description": "Render the first frame once as a throwaway before the tiles, reporting its cost in warmup_render_ms instead of in frame_times_ms / frame_ms."},
