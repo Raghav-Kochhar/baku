@@ -292,7 +292,7 @@ resolve_tarball() {
       [ -f "$cand" ] && { USD_TARBALL="$cand"; break; }
     done
   fi
-  if [ -z "$USD_TARBALL" ] || [ ! -f "$USD_TARBALL" ]; then
+  if [ -z "${USD_TARBALL:-}" ] || [ ! -f "$USD_TARBALL" ]; then
     mkdir -p "$WORKDIR"
     USD_TARBALL="$WORKDIR/usd-v$USD_VERSION.tar.gz"
     log "downloading $USD_URI"
