@@ -16,7 +16,7 @@ pub fn help(globals: &Globals) -> i32 {
         "Beyond one scene (each has --help; guide topics edit, farm, extensions below):\n",
     );
     text.push_str(
-        "  ba edit       native timeline cuts, take and end-card splicing, 48 kHz audio mix and\n",
+        "  ba edit       conform PNG shots, holds and 48 kHz WAV trim/fade/pad in one command;\n",
     );
     text.push_str("                verified MP4 export, instead of ffmpeg: init, apply, build, verify, sheet\n");
     #[cfg(feature = "farm")]
@@ -44,7 +44,7 @@ pub fn help(globals: &Globals) -> i32 {
     } else {
         "    exited (up to 15 s; --kill then SIGTERMs/SIGKILLs the session's own processes)\n"
     });
-    text.push_str("  ba edit help | init | summary | get | apply | undo | redo | snapshot | build | verify | sheet | index | deltas\n");
+    text.push_str("  ba edit help | conform | init | summary | get | apply | undo | redo | snapshot | build | verify | sheet | index | deltas\n");
     text.push_str("  ba extension <install|list|describe|verify|remove> [--project DIR]\n");
     text.push_str("  ba mcp [--no-output-schema] [--edit DIR] [--extensions DIR]\n\n");
     text.push_str("Parameters:\n");

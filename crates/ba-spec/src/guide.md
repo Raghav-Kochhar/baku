@@ -66,7 +66,7 @@ The loop
   save   session.save {path}
   look   render.contact_sheet {path}: labelled grid of the shots, cameras or sampled frames
          (cells.json says which; tile_width / tile_height; gutter = gap px);
-         {images: ['target.png', 'round3.png']} tiles plain files side by side, labelled by name
+         {images: ['target.png', 'round3.png']} tiles plain files by name. Use this instead of PIL grids.
   still  render.frame {path, preset: scene, reference?}, never downscaled; stats.mean_luma,
          stats.clipped_pct and reference's luma_mean are the numeric lighting check
   clip   render.sequence {out_dir, frame_start, frame_end, encode_mp4: "clip.mp4"} (a path)
@@ -165,7 +165,8 @@ Errors, jobs, config
   corrected call or the accepted values: apply it. Retry only if retryable. A script error is
   three lines: file:line:col, message, hint.
   background: true on any command but job.* returns a job_id (refused inside script.run);
-  job.wait blocks, never sleep or poll. A job holds its session: work in another named one.
+  job.wait {job_id} blocks until done. Check success before assembly; never poll files/processes.
+  A job holds its session: work in another named one.
   Without a GPU Cycles runs on the CPU and EEVEE/Workbench are refused (session.info says why);
   renders queue for a GPU slot, first come first served, with no deadline (session.ping and
   job.status show gpu_queue). Only cancelling ends a wait or a command: job.cancel, the client
@@ -179,7 +180,7 @@ Errors, jobs, config
   Use session.shutdown when done.
 
 extensions
-  Search installed extensions before building from scratch; reuse matches.
+  Search installed extensions first; use matching operations instead of loose scripts.
   Query: ba_describe {topic:"extensions", query:"<terms> [tag:x] [cap:x] [id:x]"}.
   Returns top 3 ready-to-use cards (<=512B/card, <=2 KiB reply) with inline usage,
   ext:<32hex> selector, import, entrypoint, minimal example and effects.
@@ -190,7 +191,18 @@ extensions
   CLI: ba extension install <dir|archive>, list --query <q> --limit 3, verify, remove <id>.
 
 edit
-  ba edit: native multi-shot cut projects (project.json), no ffmpeg. Takes are rendered
+  Use ba edit instead of ffmpeg for PNG cuts, holds and WAV trim/fade/mux. In a new project:
+  ba edit conform --project reel --args '{"clips":[{"images":"frames/*.png","hold_frames":12},{"still":"card.png","duration":24}],"audio":{"path":"track.wav","trim_start":0,"trim_end":18.12,"fade_out_ms":25,"pad_to_video":true}}'
+  Project-relative paths, matching raster (default 1920x1080, 24/1), 48 kHz WAV, trims in seconds.
+  images: directory/glob sorted by last number then name, or ordered paths (repeats OK).
+  range:[1,121] requires 1..120 once each; frames_per_image:2 plays twos; hold_frames adds
+  repeats of the last image. Top-level hold_until_audio_end extends picture to cover the WAV.
+  conform builds and verifies; repeat with --rev N for changed inputs. See ba edit help conform.
+  ba edit build --project reel reuses pinned inputs and unchanged GOPs; then verify and sheet.
+  Movies need Linux x64 or a matching BAKU_EDIT_LIB_DIR. For verified render reuse, set the same
+  absolute BAKU_FRAME_STORE before daemon and editor start. Keep frames.json for kind:"sequence".
+  For a project cut, use take.add with source {kind:"png",images:["a.png","b.png"]} and
+  available:[0,2] (one slot per image). Other takes are rendered
   sequences, .blend scenes or title/end cards (source kind "card"); clips cut, slip, roll and
   beat-cut; 48 kHz stereo stems mix with gain, fades and ducking; grade and mastering.
   build publishes verified masters (faststart MP4, H.264 or HEVC with 48 kHz AAC); verify
@@ -198,6 +210,7 @@ edit
   ba edit init --project reel --rate 24/1 --size 1920x1080, then ba edit apply --project reel
   --rev N --id KEY --ops '[...]' (atomic, replayed by id), then ba edit build --project reel.
   ba edit help <op> prints one operation's example. MCP: ba mcp --edit DIR adds the edit tool.
+  Its build action accepts args.conform with the same cut object.
 
 farm
   ba worker pools other machines for render.sequence frames and missing contact-sheet tiles.
@@ -208,6 +221,7 @@ farm
   Pack external assets; stills, previews and bakes stay local.
 
 physics
+  Start with ba fluid presets or ba.fluid.presets() instead of a custom harness.
   Fluid: bake.physics {kind:"FLUID", solver:"GPU", gpu_fluid:{...}} runs Baku's pure-Rust +
   standalone WGSL 3D MAC liquid + 2D thin-film/shallow-water + sparse gas/fire solver; omit solver for Mantaflow.
   Psychoscript: ba.fluid.solve(cfg), ba.fluid.presets(). CLI, no Blender: ba fluid solve|bench|presets.

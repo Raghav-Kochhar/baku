@@ -30,3 +30,6 @@ serde_json = { workspace = true }
 [dev-dependencies]
 ba-test-support = { path = "../ba-test-support" }
 libc = { workspace = true }
+tempfile.workspace = true
+image.workspace = true
+hound = "3.5"

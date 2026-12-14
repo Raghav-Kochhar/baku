@@ -38,6 +38,12 @@ struct View {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct BuildArgs {
+    conform: crate::conform::Conform,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Batch {
     ops: Vec<Op>,
 }
@@ -103,7 +109,7 @@ fn help() -> Value {
             "snapshot.save / snapshot.restore":"rev, id, args: {name}",
             "snapshot.diff":"args: name, other? (default current)",
             "deltas":"args: after (revision), limit?",
-            "build":"rev? → verified masters/current.json",
+            "build":"rev? → verified masters/current.json; optional args.conform for PNGs + WAV (help conform)",
             "verify":"rev? → published movie, AAC and beat checks",
             "sheet":"rev? → 16-frame contact sheet, cut ±2 and beat strips",
             "index":"args?: media ID for bin asset or step for master → peaks, keyframes and atlas"},
@@ -116,6 +122,15 @@ fn help() -> Value {
 }
 
 fn operation(op: &str) -> Result<Value> {
+    if op == "conform" {
+        return Ok(json!({
+            "example":{"clips":[{"images":"frames/*.png","range":[1,121],"frames_per_image":2,"hold_frames":4},{"still":"card.png","duration":24}],
+                "audio":{"path":"track.wav","trim_start":0.5,"trim_end":11,"fade_out_ms":25,"pad_to_video":true}},
+            "clips":"Project-relative PNG directory, filename glob (* ?), file or ordered path array (duplicates OK). Numeric last digits then name; range [first,end) requires every number once. hold_frames adds frames to a sequence; for still it is total duration. duration sets total frames. Top-level hold_until_audio_end extends the last frame through the trimmed WAV.",
+            "audio":"48 kHz WAV; [trim_start,trim_end) in seconds, linear fade before silence. Crops to picture; pad_to_video defaults true, false rejects a short WAV.",
+            "build":"ba edit conform --project reel --args @cut.json (defaults 1920x1080, 24/1). Same as build with args.conform. For changed inputs pass --rev N. build alone reuses pinned inputs."
+        }));
+    }
     let mut example = match op {
         "media.set" => json!({"id":"voice","kind":"dialogue","path":"inputs/voice.wav"}),
         "scene.set" => {
@@ -274,10 +289,16 @@ pub fn request(project: &Path, input: Value) -> Result<Value> {
             Ok(json!({"changes":p.deltas(changes.after,changes.limit.unwrap_or(4))?}))
         }
         "build" | "verify" => {
-            ensure!(args == empty(), "{action} takes only an optional revision");
             let b = if action == "build" {
+                let rev = if args == empty() {
+                    rev
+                } else {
+                    let BuildArgs { conform } = from_value(args)?;
+                    Some(p.conform(conform.timeline(&p)?, rev)?)
+                };
                 p.build(rev)?
             } else {
+                ensure!(args == empty(), "verify takes only an optional revision");
                 p.verify(rev)?
             };
             let dir = p.directory().join("masters").join(&b.generation);

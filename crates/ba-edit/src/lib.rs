@@ -14,6 +14,7 @@ mod cache;
 mod catalog;
 pub mod codec;
 pub mod color;
+mod conform;
 pub mod evidence;
 pub mod meter;
 pub mod mix;

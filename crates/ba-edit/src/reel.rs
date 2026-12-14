@@ -77,7 +77,20 @@ impl Project {
     pub(crate) fn seal_reel(&self, size: [u32; 2], take: &mut Take) -> Result<()> {
         let reel = match &take.source {
             Source::Frames { directory, hashes } => {
-                self.reel_frames(size, take.available, directory, hashes)?
+                self.reel_frames(size, take.available, hashes, |f| {
+                    format!("{directory}/frame_{f:04}.png")
+                })?
+            }
+            Source::Png { images, range } => {
+                let paths = images.paths(self, *range)?;
+                let [a, b] = take.available;
+                ensure!(
+                    paths.len() as i64 == i64::from(b) - i64::from(a),
+                    "PNG count must match take.available"
+                );
+                self.reel_frames(size, take.available, &[], |f| {
+                    paths[(f - a) as usize].clone()
+                })?
             }
             Source::Sequence {
                 directory,
@@ -95,8 +108,8 @@ impl Project {
         &self,
         size: [u32; 2],
         [a, b]: [i32; 2],
-        directory: &str,
         hashes: &[String],
+        path: impl Fn(i32) -> String,
     ) -> Result<Reel> {
         ensure!(
             a < b
@@ -107,8 +120,10 @@ impl Project {
         let mut frozen = Frozen::new(size, &"sealed-images", &"png-srgb:v1")?;
         let mut frames = BTreeMap::new();
         for f in a..b {
-            let hint = format!("{directory}/frame_{f:04}.png");
-            let bytes = fs::read(self.media(&hint)?)?;
+            let hint = path(f);
+            let file = self.media(&hint)?;
+            ensure!(file.is_file(), "not a PNG file: {hint}");
+            let bytes = fs::read(file)?;
             let hash = match hashes.get((i64::from(f) - i64::from(a)) as usize) {
                 Some(h) => {
                     ensure!(sha256(&bytes) == *h, "changed plate {hint}");
@@ -117,7 +132,8 @@ impl Project {
                 None => sha256(&bytes),
             };
             frozen.mapped.insert(f, hash);
-            let receipt = verify(&frozen, f, &bytes)?;
+            let receipt =
+                verify(&frozen, f, &bytes).with_context(|| format!("invalid plate {hint}"))?;
             frames.insert(f, self.ingest_frame(receipt, &hint)?);
         }
         Ok(Reel { frozen, frames })

@@ -239,6 +239,7 @@ struct Record {
 #[derive(Serialize)]
 enum Action {
     Apply(Vec<Op>),
+    Conform(Catalog),
     Undo,
     Redo,
     Save(String),
@@ -482,6 +483,43 @@ impl Project {
     }
 
     pub fn init(&self, t: Timeline) -> Result<Revision> {
+        self.initialize(t, "init")
+    }
+
+    /// A conform owns a complete cut. Never replace a hand-edited catalog.
+    /// Re-reading identical files leaves history alone; a changed cut is an
+    /// explicit revision-checked, undoable replacement.
+    pub(crate) fn conform(&self, t: Timeline, expected: Option<u64>) -> Result<u64> {
+        if !self.document().try_exists()? {
+            ensure!(expected.is_none(), "new conform takes no revision");
+            return Ok(self.initialize(t, "conform")?.revision);
+        }
+        let head = self.summary()?;
+        ensure!(
+            expected.is_none_or(|rev| rev == head.revision),
+            "REV_CONFLICT: current {}",
+            head.revision
+        );
+        let catalog = self.initial(t)?;
+        if catalog == head.catalog {
+            return Ok(head.revision);
+        }
+        ensure!(
+            self.record(head.revision)?.delta.action == "conform",
+            "use apply for edited projects or conform into a new project"
+        );
+        ensure!(
+            expected.is_some(),
+            "changed conform: pass --rev {} to replace the cut",
+            head.revision
+        );
+        let id = format!("conform:{}:{}", head.revision, content_id(&catalog)?);
+        Ok(self
+            .transact(head.revision, &id, Action::Conform(catalog))?
+            .revision)
+    }
+
+    fn initialize(&self, t: Timeline, action: &str) -> Result<Revision> {
         let _lease = self.lease()?;
         ensure!(
             !self.document().try_exists()? && !self.revision_file(0)?.try_exists()?,
@@ -510,7 +548,7 @@ impl Project {
             delta: Delta {
                 committed,
                 previous: None,
-                action: "init".into(),
+                action: action.into(),
                 target: None,
                 ops: vec![],
             },
@@ -611,6 +649,12 @@ impl Project {
                 head.redo = None;
                 ops = batch;
                 "apply"
+            }
+            Action::Conform(catalog) => {
+                head.catalog = catalog;
+                head.undo = Some(expected);
+                head.redo = None;
+                "conform"
             }
             Action::Undo => {
                 let dest = self.record(base.undo.context("nothing to undo")?)?.head;

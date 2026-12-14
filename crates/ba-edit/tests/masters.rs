@@ -287,3 +287,96 @@ fn end_of_edit_crest_survives_aac_true_peak_verification() -> Result<()> {
     assert_eq!(proof.movies[0].qa.timing.audio_samples, 48000);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires the bundled FFmpeg SDK"]
+fn two_sequences_still_and_wav_rebuild_only_the_changed_clip() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let root = d.path();
+    fs::create_dir(root.join("shot"))?;
+    let paint =
+        |name: &str, grey| RgbImage::from_pixel(96, 64, Rgb([grey; 3])).save(root.join(name));
+    paint("shot/f10.png", 180)?;
+    paint("shot/f2.png", 30)?;
+    paint("x.png", 110)?;
+    paint("card.png", 220)?;
+    let mut wav = hound::WavWriter::create(
+        root.join("track.wav"),
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 48000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )?;
+    for i in 0..48000 {
+        wav.write_sample(((i as f32 * 0.1).sin() * 2500.) as i16)?;
+    }
+    wav.finalize()?;
+    let mut req = json!({"action":"build","args":{"conform":{"canvas":[96,64],
+        "clips":[{"images":"shot","frames_per_image":2,"hold_frames":2},
+                 {"images":["x.png","shot/f2.png","x.png"]},
+                 {"still":"card.png","hold_frames":15}],
+        "audio":{"path":"track.wav"}}}});
+    let run = |req: &Value| -> Result<ba_edit::Build> {
+        let r = ba_edit::request(root, req.clone())?;
+        Ok(serde_json::from_slice(&fs::read(
+            r["proof"].as_str().unwrap(),
+        )?)?)
+    };
+    let first = run(&req)?;
+    let p = Project::open(root)?;
+    let timeline = p.snapshot()?;
+    assert_eq!(first.cuts, [6, 9]);
+    let mut luma = Vec::new();
+    ba_edit::codec::decode(
+        &root.join("masters").join(&first.generation).join("sdr.mp4"),
+        ba_edit::Profile::Sdr.video(&timeline),
+        24,
+        48000,
+        |_, planes| {
+            luma.push(planes[0][0]);
+            Ok(())
+        },
+    )?;
+    assert_eq!(luma.len(), 24);
+    assert!(
+        luma[0] < luma[6] && luma[6] < luma[2] && luma[2] < luma[9],
+        "{luma:?}"
+    );
+    for (i, expected) in [0, 0, 2, 2, 2, 2, 6, 0, 6]
+        .into_iter()
+        .chain([9; 15])
+        .enumerate()
+    {
+        assert!(luma[i].abs_diff(luma[expected]) < 4, "{luma:?}");
+    }
+    let warm = run(&req)?;
+    assert_eq!(warm.revision, 0);
+    assert_eq!(first.movies[0].sha256, warm.movies[0].sha256);
+    assert!(warm.movies[0].segments.iter().all(|s| !s.encoded));
+    assert!(!warm.aac_encoded && warm.remixed.is_empty());
+    paint("x.png", 80)?;
+    assert!(run(&req).is_err());
+    p.verify(Some(0))?;
+    req["rev"] = json!(0);
+    let changed = run(&req)?;
+    assert_eq!(changed.revision, 1);
+    assert!(!changed.aac_encoded && changed.remixed.is_empty());
+    assert_eq!(first.sound.aac, changed.sound.aac);
+    let segments = &changed.movies[0].segments;
+    assert_eq!(
+        segments
+            .iter()
+            .filter(|s| s.encoded)
+            .map(|s| s.at)
+            .collect::<Vec<_>>(),
+        [[6, 9]]
+    );
+    for i in [0, 2] {
+        assert_eq!(segments[i].payload, first.movies[0].segments[i].payload);
+    }
+    assert!(run(&req).is_err());
+    assert_eq!(p.undo(1, "restore")?.root, first.root);
+    Ok(())
+}

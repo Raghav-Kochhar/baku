@@ -1,6 +1,6 @@
 ---
 name: baku
-description: Drive Blender 5.3 through Baku (the `ba` CLI) - open a .blend once in a named session, edit it with bpy-style JavaScript in one script per round, save, render stills, contact sheets and frame ranges encoded to MP4, and judge the images. Use for any scene build, edit, animation, render or asset work done through ba.
+description: Drive Blender 5.3 through Baku (the `ba` CLI) - open a .blend once in a named session, edit it with bpy-style JavaScript in one script per round, save, render stills and contact sheets, cut PNG sequences with WAV into MP4, and judge the images. Use for any scene build, edit, animation, render or asset work done through ba.
 ---
 
 # Baku
@@ -9,12 +9,14 @@ Baku keeps one warm Blender 5.3 per named session. Script it in Psychoscript (bp
 
 **Pooled MCP:** start with `session_open({session:"film7-shot04",path})` or `session_reset({})` before your first script. Both replace a named scene or return a new id if unnamed. Reuse the returned id in `script_run({session,code})` and `job_wait({session,job_id})`. Reconnect with `session_list({})`, never by reopening. Use one `request_key` per open/reset and reuse it for retries within 24 hours. An unused anonymous foreground reset expires after 10 minutes.
 
+**Before writing helpers:** search `ba extension list --query "<task>"` (MCP: `ba_describe {topic:"extensions",query:"<task>"}`); use matching installed operations via `ba.extensions.use` instead of loose scripts. For fluids start with `ba fluid presets` → `ba fluid solve` or `ba.fluid.presets()` → `ba.fluid.solve(cfg)` instead of a custom solver harness.
+
 ## The loop
 
 1. **Open once.** Skip this step if the pooled tool already opened or reset the scene. Otherwise, `await ba.session.open({path})` opens an existing file and `await ba.session.reset({width, height, fps})` starts an empty scene: no objects, camera, light or world until you make them, and frames 1–250 until you set the range. Both replace the live scene and drop unsaved edits, so `snapshot.save` first if in doubt. Never open the same source file again: later rounds edit the live scene, and the .blend changes only when `session.save` writes it.
 2. **Read once.** `await ba.scene.inspect({})` gives the scene (narrow it with `type_filter`, `name_prefix`, `limit`); `await ba.scene.object_inspect({name})` gives one object. After an edit that succeeded, look at the render instead of reading again.
 3. **One round is one script:** edit, save and inspect. Use `post` below for a fresh copy and its review; call `ba.session.save` and `ba.render.frame` inline if the program needs the result. Look at the images in `previews`.
-4. **Render the range** with a top-level `render.sequence` that encodes the MP4 in the same call ("Renders").
+4. **Render** with top-level `render.sequence`. Review with `render.contact_sheet`; finish shots, holds and audio with `ba edit conform` below.
 5. **Stop** with `session.shutdown` (`ba --session <name> session.shutdown`; MCP: `session_shutdown`). An idle session can hold GPU memory; save first, since a session that ends loses unsaved edits.
 
 A round from Code Mode (in a plain shell, run the same heredoc):
@@ -77,13 +79,24 @@ return {result, result_file, truncated, warnings, problems};
 - **Cycles follows the scene.** A fresh scene says `CPU`. For GPU renders set `C.scene.cycles.device = 'GPU'` and save, or pass `device: 'GPU'` to `render.frame`, `render.contact_sheet` (preset `scene`) or `render.sequence` for one call. Check `device` on the frame or sequence result; `warnings` flag CPU use when a Cycles GPU is available.
 - `ba.render.frame({path})` uses the scene's settings, including resolution percentage; `percentage: 50` overrides it (half width and height). With a `reference` image, read `reference.guide` for alignment, lighting, fine detail and local errors. Use `attach:'none'` on numeric trials, `'small'` for just the new view or `'full'` for a comparison.
 - **One edit, save and inspection:** `script_run({session,root:"//",code:"D.objects.get('Hero').location=[1,0,0]",post:{save:"//take01.blend",preview:{reference:"//target.png"}}})`. `//` is beside the open file. Use a new name each round; existing outputs are refused. A fresh copy and sibling PNG are saved; only the new view is attached by default. Optional `post.log:{path:"takes.jsonl",entry:{round:1,rationale:"shift right"}}` adds both paths on success. Check `post.error` before retrying: edits and completed files stand.
-- `ba.render.contact_sheet({path, frames: [1, 24, 48]})` puts many frames in one image (`tile_width` sets the tile size); `{path, images: ['/abs/a.png', '/abs/b.png']}` tiles files you already have, and `{path, images: '/abs/frames/frame_*.png', frames: [1, 48, 96]}` picks frames from a rendered sequence. Its `cells` is the path of a JSON file whose `cells` array has `mean_luma`, `blank` and, for numbered tiles, `frame`. Tiles render at tile size, so judge size-dependent effects (bloom, glare) on a full still.
+- **Use `render.contact_sheet` for grids, never host Python/PIL.** `ba.render.contact_sheet({path, frames: [1, 24, 48]})` puts many frames in one image (`tile_width` sets the tile size); `{path, images: ['/abs/a.png', '/abs/b.png']}` tiles files you already have, and `{path, images: '/abs/frames/frame_*.png', frames: [1, 48, 96]}` picks frames from a rendered sequence. Its `cells` is the path of a JSON file whose `cells` array has `mean_luma`, `blank` and, for numbered tiles, `frame`. Tiles render at tile size, so judge size-dependent effects (bloom, glare) on a full still.
+- **Verified reuse:** set the same absolute `BAKU_FRAME_STORE` before starting both the daemon and editor. Eligible unchanged `render.sequence` frames can hit across runs; still renders do not. Keep `frames.json` for verified `take.add` (`kind:"sequence"`).
 - A frame range renders from the shell, outside any script budget, for as long as it takes:
   `ba --session shot render.sequence --out_dir /abs/frames --frame_start 1 --frame_end 120 --encode_mp4 clip.mp4`
   Frames are written as `frame_0001.png`, ... `--percentage`, `--samples`, `--width` and `--height` override the scene for this call; the MP4 takes the scene's frame rate unless `--fps` says otherwise. `encode_mp4` takes an absolute path or one relative to `out_dir`; `--audio /abs/mix.wav` pads with silence or cuts to the exact video duration. Keep width and height even. Frame files already there are overwritten. Read `frames_rendered`, `steady_frame_ms`, `video_path` and `resolution` (`[width, height, percentage]`) from stdout JSON. The compact result keeps `blank_frames` and `warnings` when present. `--detail` adds `frames[]` with flat `mean_luma`, `clipped_pct` and `is_blank`.
-- To work meanwhile, add `--background`, work in another session, then call `ba --session shot job.wait --job_id <id>` once. Without `--timeout_ms` it waits until the job ends. Check `state`; on success read `result`. Never sleep or poll. Jobs are top-level only, outside `script.run`.
 - GPU renders, `ba fluid solve|bench`, `ba.fluid.solve` and GPU fluid bakes share machine-wide admission (`gpu_wait_ms`). Use `ba gpu status` to see holders and waiters. Queue external workloads with `ba --session inference gpu run -- PROGRAM ARGS...`. Run Baku directly; never wrap a render or solve in another lock. To stop a render, use `job.cancel` or `session.shutdown`, never kill the client.
+- To work meanwhile, add `--background`, work in another session, then call `ba --session shot job.wait --job_id <id>` once. Without `--timeout_ms` it waits until the job ends. Check `state`; on success read `result`. Never poll processes or PNGs; wait for success before assembly. Jobs are top-level only, outside `script.run`.
 - The first render can spend seconds to minutes compiling shaders. Judge speed by `steady_frame_ms`, not by total time divided by frames.
+
+## Finish a cut
+
+Use **`ba edit` instead of raw ffmpeg** for PNG sequences, shot assembly, holds and WAV trim/fade/mux. Put matching PNGs and a 48 kHz WAV under `reel/` (paths below are relative to that project). One command builds and verifies H.264/AAC, default 1080p24:
+
+```sh
+ba edit conform --project reel --args '{"clips":[{"images":"frames/*.png","hold_frames":12},{"still":"card.png","duration":24}],"audio":{"path":"track.wav","trim_start":0,"trim_end":18.12,"fade_out_ms":25,"pad_to_video":true}}'
+```
+
+`images` also takes a directory or ordered paths (repeats OK). Trim times are seconds. `ba edit help conform` shows ranges, twos and `hold_until_audio_end`. For retakes rerun with `--rev N`; `ba edit build --project reel` rebuilds pinned inputs, reusing unchanged segments. Run `ba edit verify --project reel` and `ba edit sheet --project reel` for QA. Movies need the Linux x64 bundle or matching `BAKU_EDIT_LIB_DIR`.
 
 ## Multi-agent productions
 

@@ -208,9 +208,23 @@ impl Take {
     }
 }
 
+/// Project-relative PNG file, directory, filename glob or ordered paths.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PngImages {
+    Path(String),
+    List(Vec<String>),
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Source {
+    /// Import-only. Seal chosen files into the same immutable reel as numbered frames.
+    Png {
+        images: PngImages,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<Range>,
+    },
     /// Content-addressed, individually verified rendered frames.
     Reel {
         index: String,
@@ -498,6 +512,7 @@ impl Timeline {
                             "blink outside take"
                         );
                     }
+                    Source::Png { .. } => anyhow::bail!("unsealed PNG selection"),
                     Source::Frames { hashes, .. } => {
                         ensure!(
                             hashes.len() as i64 == i64::from(b) - i64::from(a)

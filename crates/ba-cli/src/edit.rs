@@ -9,12 +9,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "Usage: ba edit <action> [flags]
-Actions: init, summary, get (show), apply, undo, redo, snapshot.save, snapshot.restore,
+Actions: conform, init, summary, get (show), apply, undo, redo, snapshot.save, snapshot.restore,
   snapshot.diff, deltas, build, verify, sheet, index
 Flags: --project DIR|project.json (.), --rev N, --id KEY, --ops JSON|@FILE|-, --args JSON|@FILE|-,
   --rate NUM/DEN, --size WxH, --range START:END, --timeline JSON|@FILE|-, --limit N, --after N,
   --cursor TOKEN, --shot ID, --sequence NAME, --media ID, --scene ID, --name LABEL, --other LABEL
 Examples:
+  ba edit conform --project reel --args '{\"clips\":[{\"images\":\"frames/*.png\",\"hold_frames\":12}],\"audio\":{\"path\":\"track.wav\",\"fade_out_ms\":25}}'
+  ba edit help conform
   ba edit help take.add
   ba edit init --project reel --rate 24/1 --size 1920x1080
   ba edit apply --project reel --rev 42 --id heat6 --ops '[{\"op\":\"take.pick\",\"shot\":\"impact\",\"take\":\"hot\"}]'
@@ -52,6 +54,7 @@ fn request(tokens: &[String]) -> Result<Option<(PathBuf, Value)>, CliError> {
     let action = match action.as_str() {
         "" | "help" | "-h" | "--help" => return Ok(None),
         "show" => "get".to_string(),
+        "conform" => "build".to_string(),
         a if ba_edit::ACTIONS.contains(&a) => action,
         other => return Err(bad(format!("unknown edit action '{other}'"))),
     };
@@ -112,7 +115,10 @@ fn request(tokens: &[String]) -> Result<Option<(PathBuf, Value)>, CliError> {
             }
         }
     }
-    let args = compact(args);
+    let mut args = compact(args);
+    if first.eq_ignore_ascii_case("conform") {
+        args = json!({"conform": args});
+    }
     let input = compact(json!({
         "action": action,
         "rev": flags.remove("rev").map(|v| number(&v, "rev")).transpose()?,
@@ -208,4 +214,27 @@ fn parses_flags_and_rejects_repeats() {
     assert_eq!(value["rev"], json!(42));
     assert_eq!(value["args"]["rate"], json!([24, 1]));
     assert!(request(&["get", "--rev", "1", "--rev", "2"].map(String::from)).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn conform_keeps_revision_outside_the_cut_and_rejects_ambiguous_rates() {
+    let flags = [
+        "conform",
+        "--rev",
+        "2",
+        "--rate",
+        "30000/1001",
+        "--args",
+        r#"{"clips":[{"still":"card.png","duration":30}]}"#,
+    ];
+    let (_, input) = request(&flags.map(String::from)).unwrap().unwrap();
+    assert_eq!(
+        input,
+        json!({"action":"build","rev":2,"args":{"conform":{
+            "rate":[30000,1001],"clips":[{"still":"card.png","duration":30}]
+        }}})
+    );
+    let flags = ["conform", "--rate", "24/1", "--args", r#"{"rate":[25,1]}"#];
+    assert!(request(&flags.map(String::from)).is_err());
 }

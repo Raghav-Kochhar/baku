@@ -171,10 +171,13 @@ dependencies = [
  "ba-spec",
  "ba-supervisor",
  "ba-test-support",
+ "hound",
+ "image",
  "libc",
  "rpassword",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
