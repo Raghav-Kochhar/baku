@@ -26,7 +26,8 @@
 # patches/blender-5.4-ba-lib.patch: applied when the tree is clean, verified by reverse apply when
 # already present, refused when it neither applies nor reverses, and its sha256 built into the
 # library, which ba_lib_patch() reports), BLENDER_CONFIGURE_ONLY=1 (stop after cmake),
-# BAKU_SCAN_ONLY=1 (run only the Python-free gate against the existing install).
+# BAKU_SCAN_ONLY=1 (run only the Python-free gate against the existing install),
+# BAKU_METAL_M5=0 (macOS: build the Baku-only control from a fresh Blender checkout).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -454,21 +455,38 @@ fi
 # different patch version (or unrelated edits), and silently computing a new hash over it would
 # stamp the library with a patch it was not built from.
 [ -f "${PATCH_FILE}" ] || { echo "No patch file ${PATCH_FILE}: set BAKU_PATCH to the patch the source tree carries" >&2; exit 1; }
-if command -v sha256sum > /dev/null; then
-  PATCH_SHA256="$(sha256sum "${PATCH_FILE}" | cut -d ' ' -f 1)"
-else
-  PATCH_SHA256="$(shasum -a 256 "${PATCH_FILE}" | cut -d ' ' -f 1)"
+# The Metal wavefront patch changes a GPU kernel signature and packed state. It is
+# only for locally compiled Metal kernels, never the stock CUDA/OptiX/HIP archives.
+# Feed git the whole series as one diff: reverse apply then unwinds the overlapping
+# ShaderCache (#194) hunks in reverse order. Fingerprint the exact same bytes.
+METAL_PATCH="${REPO_ROOT}/patches/blender-5.4-metal-m5.patch"
+PATCH_SERIES=("$PATCH_FILE")
+if [ "$PLATFORM_LIBS" = macos_arm64 ]; then
+  case "${BAKU_METAL_M5:-1}" in
+    1) PATCH_SERIES+=("$METAL_PATCH") ;;
+    0) ;;
+    *) echo "BAKU_METAL_M5 must be 0 or 1" >&2; exit 1 ;;
+  esac
 fi
+if command -v sha256sum > /dev/null; then
+  PATCH_SHA256="$(cat "${PATCH_SERIES[@]}" | sha256sum | cut -d ' ' -f 1)"
+else
+  PATCH_SHA256="$(cat "${PATCH_SERIES[@]}" | shasum -a 256 | cut -d ' ' -f 1)"
+fi
+
+apply_series() {
+  cat "${PATCH_SERIES[@]}" | git -C "${BLENDER_DIR}" apply "$@" -
+}
 
 patch_state() {
   # Prints 0 when already applied and reversible, 1 when it applies cleanly to this tree, 2 when
   # neither (a different patch version or unrelated edits). The state is printed because
   # `case "$(patch_state)"` matches text, not the function's exit status.
-  if git -C "${BLENDER_DIR}" apply --check --reverse "${PATCH_FILE}" > /dev/null 2>&1; then
+  if apply_series --check --reverse > /dev/null 2>&1; then
     printf '0'
     return 0
   fi
-  if git -C "${BLENDER_DIR}" apply --check "${PATCH_FILE}" > /dev/null 2>&1; then
+  if apply_series --check > /dev/null 2>&1; then
     printf '1'
     return 0
   fi
@@ -477,19 +495,19 @@ patch_state() {
 
 case "$(patch_state)" in
   0)
-    echo "Shim patch already applied (sha256 ${PATCH_SHA256}); verified by reverse apply."
+    echo "Patch series already applied (sha256 ${PATCH_SHA256}); verified by reverse apply."
     ;;
   1)
-    git -C "${BLENDER_DIR}" apply "${PATCH_FILE}"
-    if ! git -C "${BLENDER_DIR}" apply --check --reverse "${PATCH_FILE}" > /dev/null 2>&1; then
+    apply_series
+    if ! apply_series --check --reverse > /dev/null 2>&1; then
       echo "ERROR: applied ${PATCH_FILE} to ${BLENDER_DIR}, but it does not reverse-apply: the tree was changed under the patch" >&2
       exit 1
     fi
-    echo "Applied shim patch sha256 ${PATCH_SHA256}."
+    echo "Applied patch series sha256 ${PATCH_SHA256}."
     ;;
   *)
     {
-      echo "ERROR: ${PATCH_FILE} neither applies to nor reverse-applies from ${BLENDER_DIR}."
+      echo "ERROR: ${PATCH_SERIES[*]} neither applies to nor reverse-applies from ${BLENDER_DIR}."
       echo "The tree carries a different patch version or unrelated edits to the files the patch"
       echo "touches; refusing to build and stamp a patch hash over it. Use a clean tree at"
       echo "${BLENDER_COMMIT} (for example: git -C ${BLENDER_DIR} reset --hard ${BLENDER_COMMIT} if"

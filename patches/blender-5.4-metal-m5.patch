@@ -1,0 +1,1390 @@
+diff --git a/intern/cycles/device/metal/bvh.mm b/intern/cycles/device/metal/bvh.mm
+index 46b1d20..e32b1e5 100644
+--- a/intern/cycles/device/metal/bvh.mm
++++ b/intern/cycles/device/metal/bvh.mm
+@@ -1135,13 +1135,10 @@ bool BVHMetal::build_TLAS(Progress &progress,
+ 
+     uint32_t accel_struct_index = get_blas_index(blas);
+ 
+-    /* The MetalRT visibility mask can only contain 8 bits by default. */
+-    uint32_t mask = ob->visibility_for_tracing() & 0xFF;
+-
+-    /* Have to have at least one bit in the mask, or else instance would always be culled. */
+-    if (0 == mask) {
+-      mask = 0xFF;
+-    }
++    /* The MetalRT visibility mask carries the 8 low visibility bits (high bits are only a
++     * shifted copy of low bits for shadow catchers). Leave mask == 0 so all-invisible instances
++     * stay culled in hardware without requiring a software visibility fetch in any-hit. */
++    const uint32_t mask = ob->visibility_for_tracing() & 0xFF;
+ 
+     /* Set user instance ID to object index */
+     uint32_t primitive_offset = 0;
+diff --git a/intern/cycles/device/metal/device_impl.h b/intern/cycles/device/metal/device_impl.h
+index c515973..0eab338 100644
+--- a/intern/cycles/device/metal/device_impl.h
++++ b/intern/cycles/device/metal/device_impl.h
+@@ -28,6 +28,7 @@ class MetalDevice : public Device {
+   id<MTLCommandQueue> mtlGeneralCommandQueue = nil;
+   id<MTLCounterSampleBuffer> mtlCounterSampleBuffer = nil;
+   string source[PSO_NUM];
++  string source_md5[PSO_NUM];
+   string kernels_md5[PSO_NUM];
+   string global_defines_md5[PSO_NUM];
+ 
+@@ -163,7 +164,9 @@ class MetalDevice : public Device {
+ 
+   void optimize_for_scene(Scene *scene) override;
+ 
+-  static void compile_and_load(const int device_id, MetalPipelineType pso_type);
++  static void compile_and_load(const int device_id,
++                               MetalPipelineType pso_type,
++                               const bool wait_for_completion = true);
+ 
+   /* ------------------------------------------------------------------ */
+   /* low-level memory management */
+diff --git a/intern/cycles/device/metal/device_impl.mm b/intern/cycles/device/metal/device_impl.mm
+index 7a1315e..93ef9f4 100644
+--- a/intern/cycles/device/metal/device_impl.mm
++++ b/intern/cycles/device/metal/device_impl.mm
+@@ -85,7 +85,10 @@ MetalDevice::MetalDevice(const DeviceInfo &info, Stats &stats, Profiler &profile
+     auto usable_devices = MetalInfo::get_usable_devices();
+     assert(mtlDevId < usable_devices.size());
+     mtlDevice = usable_devices[mtlDevId];
+-    metal_printf("Creating new Cycles Metal device: %s", info.description.c_str());
++    metal_printf("Creating new Cycles Metal device: %s (%s)",
++                 info.description.c_str(),
++                 MetalInfo::get_apple_gpu_architecture_string(
++                     MetalInfo::get_apple_gpu_architecture(mtlDevice)));
+ 
+     /* Enable increased concurrent shader compiler limit.
+      * This is also done by MTLContext::MTLContext, but only in GUI mode. */
+@@ -440,6 +443,9 @@ void MetalDevice::make_source(MetalPipelineType pso_type, const uint64_t kernel_
+    * be repeatedly respecialized.
+    */
+   global_defines_md5[pso_type] = preprocess_source(pso_type, kernel_features, &source);
++  MD5Hash src_hash;
++  src_hash.append(source);
++  source_md5[pso_type] = src_hash.get_hex();
+ }
+ 
+ bool MetalDevice::load_kernels(const uint64_t _kernel_features)
+@@ -509,7 +515,7 @@ void MetalDevice::refresh_source_and_kernels_md5(MetalPipelineType pso_type)
+ 
+   MD5Hash md5;
+   md5.append(constant_values);
+-  md5.append(source[pso_type]);
++  md5.append(source_md5[pso_type]);
+   if (use_metalrt) {
+     md5.append(string_printf("metalrt_features=%llu", kernel_features & METALRT_FEATURE_MASK));
+   }
+@@ -520,7 +526,9 @@ void MetalDevice::refresh_source_and_kernels_md5(MetalPipelineType pso_type)
+   kernels_md5[pso_type] = md5.get_hex();
+ }
+ 
+-void MetalDevice::compile_and_load(const int device_id, MetalPipelineType pso_type)
++void MetalDevice::compile_and_load(const int device_id,
++                                   MetalPipelineType pso_type,
++                                   const bool wait_for_completion)
+ {
+   @autoreleasepool {
+     /* Thread-safe front-end compilation. Typically the MSL->AIR compilation can take a few
+@@ -596,13 +604,10 @@ void MetalDevice::compile_and_load(const int device_id, MetalPipelineType pso_ty
+ 
+     bool blocking_pso_build = (getenv("CYCLES_METAL_PROFILING") ||
+                                MetalDeviceKernels::is_benchmark_warmup());
+-    if (blocking_pso_build) {
+-      MetalDeviceKernels::wait_for_all();
+-      starttime = 0.0;
+-    }
++    starttime = 0.0;
+ 
+-    /* Save the compiled MTLLibrary and trigger the AIR->PSO builds (if the MetalDevice still
+-     * exists). */
++    /* Save the compiled MTLLibrary and trigger the AIR->PSO builds immediately across the
++     * concurrent ShaderCache worker pool without draining earlier PSO levels first. */
+     {
+       thread_scoped_lock lock(existing_devices_mutex);
+       if (MetalDevice *instance = get_device_by_ID(device_id, lock)) {
+@@ -624,7 +629,7 @@ void MetalDevice::compile_and_load(const int device_id, MetalPipelineType pso_ty
+       }
+     }
+ 
+-    if (starttime && blocking_pso_build) {
++    if (starttime && blocking_pso_build && wait_for_completion) {
+       MetalDeviceKernels::wait_for_all();
+ 
+       metal_printf("Back-end compilation finished in %.1f seconds (%s)",
+@@ -960,8 +965,19 @@ void MetalDevice::optimize_for_scene(Scene *scene)
+    * existing "optimize_for_scene" request in flight. */
+   int this_device_id = this->device_id;
+   auto specialize_kernels_fn = ^() {
++    const bool blocking_pso_build = (getenv("CYCLES_METAL_PROFILING") ||
++                                     MetalDeviceKernels::is_benchmark_warmup());
++    const double starttime = time_dt();
++    /* Queue all specialization levels first so intersect, shade, and any in-flight generic
++     * compiles overlap across the full ShaderCache worker pool before waiting once. */
+     for (int level = 1; level <= int(specialization_level); level++) {
+-      compile_and_load(this_device_id, MetalPipelineType(level));
++      compile_and_load(this_device_id, MetalPipelineType(level), !blocking_pso_build);
++    }
++    if (blocking_pso_build) {
++      MetalDeviceKernels::wait_for_all();
++      metal_printf("Back-end compilation finished in %.1f seconds (specialized levels 1..%d)",
++                   time_dt() - starttime,
++                   int(specialization_level));
+     }
+   };
+ 
+diff --git a/intern/cycles/device/metal/kernel.mm b/intern/cycles/device/metal/kernel.mm
+index eb9949c..d07e448 100644
+--- a/intern/cycles/device/metal/kernel.mm
++++ b/intern/cycles/device/metal/kernel.mm
+@@ -51,6 +51,7 @@ struct ShaderCache {
+     switch (MetalInfo::get_apple_gpu_architecture(mtlDevice)) {
+       default:
+       case APPLE_M3:
++      case APPLE_M5:
+         /* Peak occupancy is achieved through Dynamic Caching on M3 GPUs. */
+         for (size_t i = 0; i < DEVICE_KERNEL_NUM; i++) {
+           occupancy_tuning[i] = {64, 64};
+@@ -183,8 +184,10 @@ ShaderCache::~ShaderCache()
+ 
+ void ShaderCache::wait_for_all()
+ {
++  int sleep_ms = 1;
+   while (incomplete_requests > 0) {
+-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
++    sleep_ms = std::min(sleep_ms * 2, 20);
+   }
+ }
+ 
+@@ -371,6 +374,7 @@ void ShaderCache::load_kernel(DeviceKernel device_kernel,
+ 
+ MetalKernelPipeline *ShaderCache::get_best_pipeline(DeviceKernel kernel, MetalDevice *device)
+ {
++  int wait_sleep_ms = 1;
+   while (running && !device->has_error) {
+     /* Search all loaded pipelines with matching kernels_md5 checksums. */
+     MetalKernelPipeline *best_match = nullptr;
+@@ -409,8 +413,9 @@ MetalKernelPipeline *ShaderCache::get_best_pipeline(DeviceKernel kernel, MetalDe
+       return nullptr;
+     }
+ 
+-    /* Spin until a matching kernel is loaded, or we're shutting down. */
+-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    /* Keep the no-pending-request error above; back off only for a live compilation. */
++    std::this_thread::sleep_for(std::chrono::milliseconds(wait_sleep_ms));
++    wait_sleep_ms = std::min(wait_sleep_ms * 2, 20);
+   }
+   return nullptr;
+ }
+@@ -427,7 +432,11 @@ bool MetalKernelPipeline::should_use_binary_archive() const
+     }
+ 
+     if (use_metalrt && device_kernel_has_intersection(device_kernel)) {
+-      /* Binary linked functions aren't supported in binary archives. */
++      if (@available(macOS 27.0, *)) {
++        /* macOS 27 supports archiving compute pipelines with linked intersection functions. */
++        return true;
++      }
++      /* Binary linked functions aren't supported in binary archives on older macOS. */
+       return false;
+     }
+ 
+@@ -437,7 +446,7 @@ bool MetalKernelPipeline::should_use_binary_archive() const
+     }
+ 
+     if ((device_kernel >= DEVICE_KERNEL_INTEGRATOR_SHADE_BACKGROUND &&
+-         device_kernel <= DEVICE_KERNEL_INTEGRATOR_SHADE_SHADOW) ||
++         device_kernel <= DEVICE_KERNEL_INTEGRATOR_SHADE_DEDICATED_LIGHT) ||
+         (device_kernel >= DEVICE_KERNEL_SHADER_EVAL_DISPLACE &&
+          device_kernel <= DEVICE_KERNEL_SHADER_EVAL_VOLUME_DENSITY))
+     {
+@@ -737,6 +746,7 @@ void MetalKernelPipeline::compile()
+   }
+ 
+   bool recreate_archive = false;
++  bool archive_added_ok = false;
+ 
+   /* Lambda to do the actual pipeline compilation. */
+   auto do_compilation = [&]() {
+@@ -785,14 +795,18 @@ void MetalKernelPipeline::compile()
+       }
+     }
+ 
+-    if (creating_new_archive && pipeline) {
++    if ((creating_new_archive || recreate_archive) && pipeline && archive) {
+       /* Add pipeline into the new archive. */
+       NSError *error = nil;
+       if (![archive addComputePipelineFunctionsWithDescriptor:computePipelineStateDescriptor
+                                                         error:&error])
+       {
+         NSString *errStr = [error localizedDescription];
+-        metal_printf("Failed to add PSO to archive:\n%s", errStr ? [errStr UTF8String] : "nil");
++        LOG_WARNING << "Failed to add PSO '" << device_kernel_as_string(device_kernel)
++                    << "' to binary archive: " << (errStr ? [errStr UTF8String] : "nil");
++      }
++      else {
++        archive_added_ok = true;
+       }
+     }
+ 
+@@ -840,15 +854,25 @@ void MetalKernelPipeline::compile()
+   }
+ 
+   if (ShaderCache::running) {
+-    if (creating_new_archive || recreate_archive) {
+-      if (![archive serializeToURL:[NSURL fileURLWithPath:@(metalbin_path.c_str())] error:&error])
++    if ((creating_new_archive || recreate_archive) && archive_added_ok && archive) {
++      NSError *ser_error = nil;
++      if (![archive serializeToURL:[NSURL fileURLWithPath:@(metalbin_path.c_str())]
++                             error:&ser_error])
+       {
+-        metal_printf("Failed to save binary archive to %s, error:\n%s",
+-                     metalbin_path.c_str(),
+-                     [[error localizedDescription] UTF8String]);
++        LOG_WARNING << "Failed to save binary archive to " << metalbin_path << ": "
++                    << (ser_error ? [[ser_error localizedDescription] UTF8String] : "nil");
+       }
+       else {
+-        path_cache_kernel_mark_added_and_clear_old(metalbin_path);
++        /* Retain warm scene/preset PSOs across renders, with a bounded override. */
++        size_t max_old_archives = 64;
++        if (const char *env = getenv("CYCLES_METAL_CACHE_MAX_ENTRIES"); env && env[0] != '\0') {
++          char *end = nullptr;
++          const long parsed = strtol(env, &end, 10);
++          if (end != env && *end == '\0' && parsed >= 1 && parsed <= 256) {
++            max_old_archives = size_t(parsed);
++          }
++        }
++        path_cache_kernel_mark_added_and_clear_old(metalbin_path, max_old_archives);
+       }
+     }
+   }
+diff --git a/intern/cycles/device/metal/queue.h b/intern/cycles/device/metal/queue.h
+index 975fae4..a757036 100644
+--- a/intern/cycles/device/metal/queue.h
++++ b/intern/cycles/device/metal/queue.h
+@@ -81,10 +81,12 @@ class MetalDeviceQueue : public DeviceQueue {
+   dispatch_semaphore_t wait_semaphore_;
+ 
+   uint64_t shared_event_id_;
++  uint64_t sync_spin_us_ = 60;
+   uint64_t command_buffers_submitted_ = 0;
+   uint64_t command_buffers_completed_ = 0;
+   Stats &stats_;
+ 
++  void ensure_command_buffer();
+   void close_compute_encoder();
+   void close_blit_encoder();
+ 
+diff --git a/intern/cycles/device/metal/queue.mm b/intern/cycles/device/metal/queue.mm
+index 5e606fb..82e1dbc 100644
+--- a/intern/cycles/device/metal/queue.mm
++++ b/intern/cycles/device/metal/queue.mm
+@@ -5,6 +5,8 @@
+ #ifdef WITH_METAL
+ 
+ #  include <algorithm>
++#  include <mach/mach_time.h>
++#  include <cstdlib>
+ #  include <mutex>
+ 
+ #  include "device/metal/queue.h"
+@@ -48,6 +50,9 @@ MetalDeviceQueue::MetalDeviceQueue(MetalDevice *device)
+         label_command_encoders_ = true;
+       }
+     }
++    if (auto *str = getenv("CYCLES_METAL_SYNC_SPIN_US")) {
++      sync_spin_us_ = uint64_t(std::clamp(strtol(str, nullptr, 10), 0L, 1000L));
++    }
+     if (getenv("CYCLES_METAL_DEBUG")) {
+       /* Enable very verbose tracing (shows every dispatch). */
+       verbose_tracing_ = true;
+@@ -290,11 +295,17 @@ void MetalDeviceQueue::get_memory_info(size_t &total, size_t &free) const
+ int MetalDeviceQueue::num_sort_partitions(int max_num_paths, uint max_scene_shaders) const
+ {
+   int sort_partition_elements = MetalInfo::optimal_sort_partition_elements();
+-  /* Sort partitioning becomes less effective when more shaders are in the wavefront. In lieu of
+-   * a more sophisticated heuristic we simply disable sort partitioning if the shader count is
+-   * high.
++  /* Keep partitioned local-atomic sorting active whenever the per-partition shader bucket table
++   * fits inside a 16 KiB threadgroup memory budget. 5.4 reduces the prefix within
++   * each warp and needs no additional shared slot. This avoids the costly
++   * global-atomic integrator_sorted_paths_array fallback on high-shader-count scenes.
+    */
+-  if (max_scene_shaders < 300 && sort_partition_elements > 0) {
++  const size_t max_tg_bytes = min(size_t([mtlDevice_ maxThreadgroupMemoryLength]), size_t(16384));
++  const size_t required_tg_bytes = round_up(size_t(max_scene_shaders) * sizeof(int), 16);
++  const bool use_local = metal_device_->use_local_atomic_sort();
++  if (sort_partition_elements > 0 && max_scene_shaders > 0 &&
++      (use_local ? (required_tg_bytes <= max_tg_bytes) : (max_scene_shaders < 300)))
++  {
+     return max(max_num_paths / sort_partition_elements, 1);
+   }
+   else {
+@@ -556,28 +567,6 @@ bool MetalDeviceQueue::enqueue(DeviceKernel kernel,
+ 
+     metal_device_->prepare_residency();
+ 
+-    [mtlCommandBuffer_ addCompletedHandler:^(id<MTLCommandBuffer> command_buffer) {
+-      /* Enhanced command buffer errors */
+-      string str;
+-      if (command_buffer.status != MTLCommandBufferStatusCompleted) {
+-        str = string_printf("Command buffer not completed. status = %d. ",
+-                            int(command_buffer.status));
+-      }
+-      if (command_buffer.error) {
+-        @autoreleasepool {
+-          const char *errCStr = [[NSString stringWithFormat:@"%@", command_buffer.error]
+-              UTF8String];
+-          str += string_printf("(%s.%s):\n%s\n",
+-                               kernel_type_as_string(active_pipeline.pso_type),
+-                               device_kernel_as_string(kernel),
+-                               errCStr);
+-        }
+-      }
+-      if (!str.empty()) {
+-        metal_device_->set_error(str);
+-      }
+-    }];
+-
+     if (verbose_tracing_ || is_capturing_) {
+       /* Force a sync we've enabled step-by-step verbose tracing or if we're capturing. */
+       synchronize();
+@@ -654,18 +643,46 @@ bool MetalDeviceQueue::synchronize()
+     if (mtlCommandBuffer_) {
+       scoped_timer timer;
+ 
+-      uint64_t shared_event_id_ = this->shared_event_id_++;
++      const uint64_t event_value = this->shared_event_id_++;
+ 
+-      __block dispatch_semaphore_t block_sema = wait_semaphore_;
+-      [shared_event_ notifyListener:shared_event_listener_
+-                            atValue:shared_event_id_
+-                              block:^(id<MTLSharedEvent> /*sharedEvent*/, uint64_t /*value*/) {
+-                                dispatch_semaphore_signal(block_sema);
+-                              }];
+-
+-      [mtlCommandBuffer_ encodeSignalEvent:shared_event_ value:shared_event_id_];
++      [mtlCommandBuffer_ encodeSignalEvent:shared_event_ value:event_value];
+       [mtlCommandBuffer_ commit];
+-      dispatch_semaphore_wait(wait_semaphore_, DISPATCH_TIME_FOREVER);
++
++      if (@available(macOS 12.0, *)) {
++        if (sync_spin_us_ > 0 && shared_event_.signaledValue < event_value) {
++          static const mach_timebase_info_data_t timebase = [] {
++            mach_timebase_info_data_t info{};
++            mach_timebase_info(&info);
++            return info;
++          }();
++          const uint64_t start = mach_absolute_time();
++          const uint64_t deadline = start +
++                                    (sync_spin_us_ * 1000ULL * timebase.denom) / timebase.numer;
++          while (shared_event_.signaledValue < event_value && mach_absolute_time() < deadline) {
++#  if defined(__aarch64__)
++            __asm__ __volatile__("yield");
++#  endif
++          }
++        }
++        while (shared_event_.signaledValue < event_value) {
++          if ([shared_event_ waitUntilSignaledValue:event_value timeoutMS:1000]) {
++            break;
++          }
++          if (mtlCommandBuffer_.status == MTLCommandBufferStatusError) {
++            metal_device_->set_error("Metal command buffer failed before signaling completion");
++            break;
++          }
++        }
++      }
++      else {
++        __block dispatch_semaphore_t block_sema = wait_semaphore_;
++        [shared_event_ notifyListener:shared_event_listener_
++                              atValue:event_value
++                                block:^(id<MTLSharedEvent> /*sharedEvent*/, uint64_t /*value*/) {
++                                  dispatch_semaphore_signal(block_sema);
++                                }];
++        dispatch_semaphore_wait(wait_semaphore_, DISPATCH_TIME_FOREVER);
++      }
+ 
+       [mtlCommandBuffer_ release];
+ 
+@@ -811,10 +828,7 @@ id<MTLComputeCommandEncoder> MetalDeviceQueue::get_compute_encoder(DeviceKernel
+ 
+   close_blit_encoder();
+ 
+-  if (!mtlCommandBuffer_) {
+-    mtlCommandBuffer_ = [mtlCommandQueue_ commandBuffer];
+-    [mtlCommandBuffer_ retain];
+-  }
++  ensure_command_buffer();
+ 
+   if (profiling_enabled_) {
+     MTLComputePassDescriptor *desc = [[MTLComputePassDescriptor alloc] init];
+@@ -844,6 +858,35 @@ id<MTLComputeCommandEncoder> MetalDeviceQueue::get_compute_encoder(DeviceKernel
+   return mtlComputeEncoder_;
+ }
+ 
++void MetalDeviceQueue::ensure_command_buffer()
++{
++  if (mtlCommandBuffer_) {
++    return;
++  }
++  mtlCommandBuffer_ = [mtlCommandQueue_ commandBuffer];
++  [mtlCommandBuffer_ retain];
++  MetalDevice *dev = metal_device_;
++  [mtlCommandBuffer_ addCompletedHandler:^(id<MTLCommandBuffer> command_buffer) {
++    if (command_buffer.status == MTLCommandBufferStatusCompleted && !command_buffer.error) {
++      return;
++    }
++    string str;
++    if (command_buffer.status != MTLCommandBufferStatusCompleted) {
++      str = string_printf("Command buffer not completed. status = %d. ",
++                          int(command_buffer.status));
++    }
++    if (command_buffer.error) {
++      @autoreleasepool {
++        const char *errCStr = [[NSString stringWithFormat:@"%@", command_buffer.error] UTF8String];
++        str += string_printf("\n%s\n", errCStr);
++      }
++    }
++    if (!str.empty()) {
++      dev->set_error(str);
++    }
++  }];
++}
++
+ id<MTLBlitCommandEncoder> MetalDeviceQueue::get_blit_encoder()
+ {
+   if (mtlBlitEncoder_) {
+@@ -852,10 +895,7 @@ id<MTLBlitCommandEncoder> MetalDeviceQueue::get_blit_encoder()
+ 
+   close_compute_encoder();
+ 
+-  if (!mtlCommandBuffer_) {
+-    mtlCommandBuffer_ = [mtlCommandQueue_ commandBuffer];
+-    [mtlCommandBuffer_ retain];
+-  }
++  ensure_command_buffer();
+ 
+   mtlBlitEncoder_ = [mtlCommandBuffer_ blitCommandEncoder];
+   [mtlBlitEncoder_ retain];
+diff --git a/intern/cycles/device/metal/util.h b/intern/cycles/device/metal/util.h
+index ea02cfa..066feca 100644
+--- a/intern/cycles/device/metal/util.h
++++ b/intern/cycles/device/metal/util.h
+@@ -24,6 +24,7 @@ enum AppleGPUArchitecture {
+   APPLE_M2,
+   APPLE_M2_BIG,
+   APPLE_M3,
++  APPLE_M5,
+   /* Keep APPLE_UNKNOWN at the end of this enum to ensure that unknown future architectures get
+    * the most recent defaults when using comparison operators. */
+   APPLE_UNKNOWN,
+@@ -34,6 +35,7 @@ struct MetalInfo {
+   static const vector<id<MTLDevice>> &get_usable_devices();
+   static int get_apple_gpu_core_count(id<MTLDevice> device);
+   static AppleGPUArchitecture get_apple_gpu_architecture(id<MTLDevice> device);
++  static const char *get_apple_gpu_architecture_string(AppleGPUArchitecture arch);
+   static int optimal_sort_partition_elements();
+   static string get_device_name(id<MTLDevice> device);
+ };
+diff --git a/intern/cycles/device/metal/util.mm b/intern/cycles/device/metal/util.mm
+index 9134220..aee11b2 100644
+--- a/intern/cycles/device/metal/util.mm
++++ b/intern/cycles/device/metal/util.mm
+@@ -40,6 +40,12 @@ int MetalInfo::get_apple_gpu_core_count(id<MTLDevice> device)
+ 
+ AppleGPUArchitecture MetalInfo::get_apple_gpu_architecture(id<MTLDevice> device)
+ {
++  if (@available(macOS 14.0, *)) {
++    const char *arch_name = device.architecture ? [device.architecture.name UTF8String] : nullptr;
++    if (arch_name && strncmp(arch_name, "applegpu_g17", 12) == 0) {
++      return APPLE_M5;
++    }
++  }
+   const char *device_name = [device.name UTF8String];
+   if (strstr(device_name, "M1")) {
+     return APPLE_M1;
+@@ -50,9 +56,31 @@ AppleGPUArchitecture MetalInfo::get_apple_gpu_architecture(id<MTLDevice> device)
+   if (strstr(device_name, "M3")) {
+     return APPLE_M3;
+   }
++  if (strstr(device_name, "M5")) {
++    return APPLE_M5;
++  }
+   return APPLE_UNKNOWN;
+ }
+ 
++const char *MetalInfo::get_apple_gpu_architecture_string(AppleGPUArchitecture arch)
++{
++  switch (arch) {
++    case APPLE_M1:
++      return "APPLE_M1";
++    case APPLE_M2:
++      return "APPLE_M2";
++    case APPLE_M2_BIG:
++      return "APPLE_M2_BIG";
++    case APPLE_M3:
++      return "APPLE_M3";
++    case APPLE_M5:
++      return "APPLE_M5";
++    case APPLE_UNKNOWN:
++    default:
++      return "APPLE_UNKNOWN";
++  }
++}
++
+ int MetalInfo::optimal_sort_partition_elements()
+ {
+   if (auto *str = getenv("CYCLES_METAL_SORT_PARTITION_ELEMENTS")) {
+diff --git a/intern/cycles/integrator/path_trace.cpp b/intern/cycles/integrator/path_trace.cpp
+index 9909502..a45c65a 100644
+--- a/intern/cycles/integrator/path_trace.cpp
++++ b/intern/cycles/integrator/path_trace.cpp
+@@ -89,9 +89,10 @@ void PathTrace::load_kernels()
+   }
+ }
+ 
+-void PathTrace::alloc_work_memory()
++void PathTrace::alloc_work_memory(const int64_t max_paths_hint)
+ {
+   for (auto &&path_trace_work : path_trace_works_) {
++    path_trace_work->set_max_paths_hint(max_paths_hint);
+     path_trace_work->alloc_work_memory();
+   }
+ }
+diff --git a/intern/cycles/integrator/path_trace.h b/intern/cycles/integrator/path_trace.h
+index 0a47de4..6bb1492 100644
+--- a/intern/cycles/integrator/path_trace.h
++++ b/intern/cycles/integrator/path_trace.h
+@@ -61,7 +61,7 @@ class PathTrace {
+    * path states can take the updated scene into account. Scene memory can be moved back to
+    * the host as part of this allocation, as work memory is not host mapped and allocating
+    * it may request more space to be freed on the GPU. */
+-  void alloc_work_memory();
++  void alloc_work_memory(int64_t max_paths_hint = 0);
+ 
+   /* Check whether now it is a good time to reset rendering.
+    * Used to avoid very often resets in the viewport, giving it a chance to draw intermediate
+diff --git a/intern/cycles/integrator/path_trace_work.h b/intern/cycles/integrator/path_trace_work.h
+index 2e51f64..b2b5109 100644
+--- a/intern/cycles/integrator/path_trace_work.h
++++ b/intern/cycles/integrator/path_trace_work.h
+@@ -196,7 +196,15 @@ class PathTraceWork {
+   BufferParams effective_denoised_big_tile_params_;
+   BufferParams effective_denoised_buffer_params_;
+ 
++  int64_t max_paths_hint_ = 0;
++
+   const bool *cancel_requested_flag_ = nullptr;
++
++ public:
++  void set_max_paths_hint(const int64_t max_paths)
++  {
++    max_paths_hint_ = max_paths;
++  }
+ };
+ 
+ CCL_NAMESPACE_END
+diff --git a/intern/cycles/integrator/path_trace_work_gpu.cpp b/intern/cycles/integrator/path_trace_work_gpu.cpp
+index f7414b0..9545db7 100644
+--- a/intern/cycles/integrator/path_trace_work_gpu.cpp
++++ b/intern/cycles/integrator/path_trace_work_gpu.cpp
+@@ -112,6 +112,13 @@ PathTraceWorkGPU::PathTraceWorkGPU(Device *device,
+       max_active_main_path_index_(0)
+ {
+   memset(&integrator_state_gpu_, 0, sizeof(integrator_state_gpu_));
++  if (const char *env = getenv("CYCLES_SHADOW_COMPACT_FACTOR")) {
++    char *end = nullptr;
++    const float v = strtof(env, &end);
++    if (end != env && *end == '\0' && v >= 1.5f && v <= 256.0f) {
++      shadow_compact_factor_ = v;
++    }
++  }
+ }
+ 
+ void PathTraceWorkGPU::alloc_integrator_soa()
+@@ -145,6 +152,25 @@ void PathTraceWorkGPU::alloc_integrator_soa()
+ 
+   max_num_paths_ = queue_->num_concurrent_states(single_state_size);
+ 
++  /* Respect explicit CYCLES_CONCURRENT_STATES_MAX override; otherwise apply adaptive cap and
++   * small-render right-sizing (S-02 / T1-09) in headless/background mode. */
++  if (getenv("CYCLES_CONCURRENT_STATES_MAX") == nullptr && device_->headless) {
++    if (device_scene_->data.film.pass_adaptive_aux_buffer != PASS_UNUSED) {
++      /* Adaptive sampling drains per filter step; >16M states slightly hurts small adaptive frames. */
++      max_num_paths_ = min(max_num_paths_, 16777216);
++    }
++    if (max_paths_hint_ > 0) {
++      const int64_t split_factor = has_shadow_catcher() ? 2 : 1;
++      const int64_t needed = max_paths_hint_ * split_factor;
++      const int64_t clamped = std::max<int64_t>(1048576, ((needed + 65535) / 65536) * 65536);
++      if (clamped < int64_t(max_num_paths_)) {
++        LOG_INFO << "Right-sized GPU concurrent states for small render (hint=" << needed
++                 << "): " << max_num_paths_ << " -> " << clamped;
++        max_num_paths_ = int(clamped);
++      }
++    }
++  }
++
+   /* A 1:4 busy:total ratio was found to give good performance, independent of the
+    * total state count. This is the number of states which keeps the device occupied
+    * with work without losing performance. The renderer will add more work (when
+@@ -489,6 +515,22 @@ bool PathTraceWorkGPU::enqueue_path_iteration()
+     return false;
+   }
+ 
++  /* Compact main paths strictly while draining (when no work tiles remain in the scheduler) so
++   * adaptive/final drains shrink scan ranges without paying mid-batch full-pool state copies
++   * before tile refill. */
++  if (work_tile_scheduler_.is_empty()) {
++    const int num_main = num_active_main_paths_paths();
++    if (max_active_main_path_index_ > 4 * 65536 && max_active_main_path_index_ > 2LL * num_main) {
++      compact_main_paths(num_main);
++      if (has_shadow_catcher()) {
++        const int reserve = shadow_catcher_count_possible_splits();
++        integrator_next_main_path_index_.data()[0] = num_main;
++        queue_->copy_to_device(integrator_next_main_path_index_);
++        max_active_main_path_index_ = num_main + reserve;
++      }
++    }
++  }
++
+   /* Find kernel to execute, with max number of queued paths. */
+   const DeviceKernel kernel = get_most_queued_kernel();
+   if (kernel == DEVICE_KERNEL_NUM) {
+@@ -500,14 +542,15 @@ bool PathTraceWorkGPU::enqueue_path_iteration()
+   int num_paths_limit = INT_MAX;
+ 
+   if (kernel_creates_shadow_paths(kernel)) {
+-    compact_shadow_paths();
+-
+     /* Number of shadow paths that may be created for every scheduled path. */
+     const int shadow_paths_per_path = kernel_creates_ao_paths(kernel) ? 2 : 1;
++    const int needed_shadow_paths = queue_counter->num_queued[kernel] * shadow_paths_per_path;
++
++    compact_shadow_paths(false, needed_shadow_paths);
+ 
+     int available_shadow_paths = max_num_paths_ - integrator_next_shadow_path_index_.data()[0];
+ 
+-    if (available_shadow_paths < queue_counter->num_queued[kernel] * shadow_paths_per_path) {
++    if (available_shadow_paths < needed_shadow_paths) {
+       if (queue_counter->num_queued[DEVICE_KERNEL_INTEGRATOR_SHADE_LIGHT_NEE]) {
+         enqueue_path_iteration(DEVICE_KERNEL_INTEGRATOR_SHADE_LIGHT_NEE);
+         return true;
+@@ -603,8 +646,9 @@ void PathTraceWorkGPU::enqueue_path_iteration(DeviceKernel kernel, const int num
+       queue_->enqueue(kernel, work_size, args);
+       break;
+     }
+-    case DEVICE_KERNEL_INTEGRATOR_INTERSECT_CLOSEST: {
+-      /* Closest ray intersection kernels with integrator state and render buffer. */
++    case DEVICE_KERNEL_INTEGRATOR_INTERSECT_CLOSEST:
++    case DEVICE_KERNEL_INTEGRATOR_INTERSECT_SHADOW: {
++      /* Ray intersection kernels with integrator state and render buffer. */
+       const DeviceKernelArguments args(
+           &d_path_index, &buffers_->buffer.device_pointer, &work_size);
+ 
+@@ -612,7 +656,6 @@ void PathTraceWorkGPU::enqueue_path_iteration(DeviceKernel kernel, const int num
+       break;
+     }
+ 
+-    case DEVICE_KERNEL_INTEGRATOR_INTERSECT_SHADOW:
+     case DEVICE_KERNEL_INTEGRATOR_INTERSECT_SUBSURFACE:
+     case DEVICE_KERNEL_INTEGRATOR_INTERSECT_VOLUME_STACK:
+     case DEVICE_KERNEL_INTEGRATOR_INTERSECT_DEDICATED_LIGHT:
+@@ -661,12 +704,17 @@ void PathTraceWorkGPU::compute_sorted_queued_paths(DeviceKernel queued_kernel,
+     const DeviceKernelArguments args(
+         &work_size, &partition_size, &num_paths_limit, &d_queued_paths, &d_queued_kernel);
+ 
+-    queue_->enqueue(DEVICE_KERNEL_INTEGRATOR_SORT_BUCKET_PASS,
+-                    GPU_PARALLEL_SORT_BLOCK_SIZE * num_sort_partitions_,
+-                    args);
+-    queue_->enqueue(DEVICE_KERNEL_INTEGRATOR_SORT_WRITE_PASS,
+-                    GPU_PARALLEL_SORT_BLOCK_SIZE * num_sort_partitions_,
+-                    args);
++    const int live_partitions = (work_size > 0) ?
++                                    min(num_sort_partitions_, divide_up(work_size, partition_size)) :
++                                    0;
++    if (live_partitions > 0) {
++      queue_->enqueue(DEVICE_KERNEL_INTEGRATOR_SORT_BUCKET_PASS,
++                      GPU_PARALLEL_SORT_BLOCK_SIZE * live_partitions,
++                      args);
++      queue_->enqueue(DEVICE_KERNEL_INTEGRATOR_SORT_WRITE_PASS,
++                      GPU_PARALLEL_SORT_BLOCK_SIZE * live_partitions,
++                      args);
++    }
+     return;
+   }
+ 
+@@ -752,7 +800,7 @@ void PathTraceWorkGPU::compact_main_paths(const int num_active_paths)
+   max_active_main_path_index_ = num_active_paths;
+ }
+ 
+-void PathTraceWorkGPU::compact_shadow_paths(const bool force)
++void PathTraceWorkGPU::compact_shadow_paths(const bool force, const int needed)
+ {
+   IntegratorQueueCounter *queue_counter = integrator_queue_counter_.data();
+   const int num_active_paths =
+@@ -770,12 +818,14 @@ void PathTraceWorkGPU::compact_shadow_paths(const bool force)
+     return;
+   }
+ 
+-  /* Compact if we can reduce the space used by half. Not always unless forced, since
+-   * compaction has a cost. */
+-  const float max_overhead_factor = 2.0f;
++  /* A moved shadow state costs ~64-100x a scanned slot (P2-20). Use 2x only when shadow buffer
++   * room is short for the upcoming launch; otherwise defer compaction until the sparse ratio
++   * exceeds shadow_compact_factor_ (default 16, env CYCLES_SHADOW_COMPACT_FACTOR). */
+   const int min_compact_paths = 32;
+   const int num_total_paths = integrator_next_shadow_path_index_.data()[0];
+-  if (!force && (num_total_paths < num_active_paths * max_overhead_factor ||
++  const bool space_is_short = (needed > 0) && ((max_num_paths_ - num_total_paths) < needed);
++  const float max_overhead_factor = space_is_short ? 2.0f : shadow_compact_factor_;
++  if (!force && (float(num_total_paths) < float(num_active_paths) * max_overhead_factor ||
+                  num_total_paths < min_compact_paths))
+   {
+     return;
+diff --git a/intern/cycles/integrator/path_trace_work_gpu.h b/intern/cycles/integrator/path_trace_work_gpu.h
+index 58dd82a..6e50cff 100644
+--- a/intern/cycles/integrator/path_trace_work_gpu.h
++++ b/intern/cycles/integrator/path_trace_work_gpu.h
+@@ -77,7 +77,7 @@ class PathTraceWorkGPU : public PathTraceWork {
+   void compute_sorted_queued_paths(DeviceKernel queued_kernel, const int num_paths_limit);
+ 
+   void compact_main_paths(const int num_active_paths);
+-  void compact_shadow_paths(const bool force = false);
++  void compact_shadow_paths(const bool force = false, const int needed = 0);
+   void compact_paths(const int num_active_paths,
+                      const int max_active_path_index,
+                      DeviceKernel terminated_paths_kernel,
+@@ -164,6 +164,7 @@ class PathTraceWorkGPU : public PathTraceWork {
+   int num_sort_partitions_;
+ 
+   /* Maximum number of concurrent integrator states. */
++  float shadow_compact_factor_ = 16.0f;
+   int max_num_paths_;
+ 
+   /* Minimum number of paths which keeps the device bust. If the actual number of paths falls below
+diff --git a/intern/cycles/integrator/work_tile_scheduler.h b/intern/cycles/integrator/work_tile_scheduler.h
+index 04bff14..05d059a 100644
+--- a/intern/cycles/integrator/work_tile_scheduler.h
++++ b/intern/cycles/integrator/work_tile_scheduler.h
+@@ -44,6 +44,12 @@ class WorkTileScheduler {
+    * Optionally pass max_work_size to do nothing if there is no tile small enough. */
+   bool get_work(KernelWorkTile *work_tile, const int max_work_size = 0);
+ 
++  /* Returns true when all scheduled work tiles for the current sample range have been handed out. */
++  bool is_empty() const
++  {
++    return next_work_index_ >= total_work_size_;
++  }
++
+  protected:
+   void reset_scheduler_state();
+ 
+diff --git a/intern/cycles/kernel/data_template.h b/intern/cycles/kernel/data_template.h
+index 6088415..99d8967 100644
+--- a/intern/cycles/kernel/data_template.h
++++ b/intern/cycles/kernel/data_template.h
+@@ -26,15 +26,22 @@ KERNEL_STRUCT_MEMBER(background, int, use_sun_guiding)
+ KERNEL_STRUCT_MEMBER(background, int, surface_shader)
+ KERNEL_STRUCT_MEMBER(background, int, volume_shader)
+ KERNEL_STRUCT_MEMBER(background, int, transparent)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(background, float, transparent_roughness_squared_threshold)
+ /* Sun sampling. */
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(background, float, sun_weight)
+ /* Importance map sampling. */
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(background, float, map_weight)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(background, float, portal_weight)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(background, int, map_res_x)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(background, int, map_res_y)
+ /* Ray differential used for generating the importance map. */
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(background, float, map_dD)
+ /* Multiple importance sampling. */
+ KERNEL_STRUCT_MEMBER(background, int, use_mis)
+@@ -75,12 +82,14 @@ KERNEL_STRUCT_MEMBER(film, float4, rec709_to_g)
+ KERNEL_STRUCT_MEMBER(film, float4, rec709_to_b)
+ KERNEL_STRUCT_MEMBER(film, int, is_rec709)
+ /* Exposure. */
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(film, float, exposure)
+ /* Passed used. */
+ KERNEL_STRUCT_MEMBER(film, int, pass_flag)
+ KERNEL_STRUCT_MEMBER(film, int, denoising_pass_flag)
+ KERNEL_STRUCT_MEMBER(film, int, light_pass_flag)
+-/* Pass offsets. */
++/* Pass offsets (pass_stride is a pure pixel multiplier; never tested against PASS_UNUSED). */
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(film, int, pass_stride)
+ KERNEL_STRUCT_MEMBER(film, int, pass_combined)
+ KERNEL_STRUCT_MEMBER(film, int, pass_depth)
+@@ -126,8 +135,11 @@ KERNEL_STRUCT_MEMBER(film, int, pass_adaptive_aux_buffer)
+ KERNEL_STRUCT_MEMBER(film, int, pass_sample_count)
+ /* Mist. */
+ KERNEL_STRUCT_MEMBER(film, int, pass_mist)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(film, float, mist_start)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(film, float, mist_inv_depth)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(film, float, mist_falloff)
+ /* Denoising. */
+ KERNEL_STRUCT_MEMBER(film, int, pass_denoising_albedo)
+@@ -172,7 +184,9 @@ KERNEL_STRUCT_MEMBER(integrator, int, num_portals)
+ KERNEL_STRUCT_MEMBER(integrator, int, portal_offset)
+ /* Flat light distribution. */
+ KERNEL_STRUCT_MEMBER(integrator, int, num_distribution)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float, distribution_pdf_triangles)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float, distribution_pdf_lights)
+ KERNEL_STRUCT_MEMBER(integrator, float, light_inv_rr_threshold)
+ /* Bounces. */
+@@ -182,10 +196,13 @@ KERNEL_STRUCT_MEMBER(integrator, int, max_diffuse_bounce)
+ KERNEL_STRUCT_MEMBER(integrator, int, max_glossy_bounce)
+ KERNEL_STRUCT_MEMBER(integrator, int, max_transmission_bounce)
+ KERNEL_STRUCT_MEMBER(integrator, int, max_volume_bounce)
+-/* AO bounces. */
++/* AO bounces (keep ao_bounces specialized for dead-stripping; floats are pure uniforms). */
+ KERNEL_STRUCT_MEMBER(integrator, int, ao_bounces)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float, ao_bounces_distance)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float, ao_bounces_factor)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float, ao_additive_factor)
+ /* Transparency. */
+ KERNEL_STRUCT_MEMBER(integrator, int, transparent_min_bounce)
+@@ -200,7 +217,9 @@ KERNEL_STRUCT_MEMBER(integrator, float, differential_widen_scale)
+ KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, int, seed)
+ /* Clamp. */
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float, sample_clamp_direct)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float, sample_clamp_indirect)
+ /* Caustics. */
+ KERNEL_STRUCT_MEMBER(integrator, int, use_caustics)
+@@ -217,6 +236,7 @@ KERNEL_STRUCT_MEMBER(integrator, int, blue_noise_sequence_length)
+ /* Volume render. */
+ KERNEL_STRUCT_MEMBER(integrator, int, use_volumes)
+ KERNEL_STRUCT_MEMBER(integrator, int, volume_ray_marching)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, int, volume_max_steps)
+ /* Shadow catcher. */
+ KERNEL_STRUCT_MEMBER(integrator, int, has_shadow_catcher)
+@@ -224,11 +244,14 @@ KERNEL_STRUCT_MEMBER(integrator, int, has_shadow_catcher)
+ KERNEL_STRUCT_MEMBER(integrator, int, filter_closures)
+ /* MIS debugging. */
+ KERNEL_STRUCT_MEMBER(integrator, int, direct_light_sampling_type)
+-/* Path Guiding */
++/* Path Guiding (keep feature flags specialized; pure probabilities/threshold dynamic). */
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float, surface_guiding_probability)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float, volume_guiding_probability)
+ KERNEL_STRUCT_MEMBER(integrator, int, guiding_distribution_type)
+ KERNEL_STRUCT_MEMBER(integrator, int, guiding_directional_sampling_type)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float, guiding_roughness_threshold)
+ KERNEL_STRUCT_MEMBER(integrator, int, use_guiding)
+ KERNEL_STRUCT_MEMBER(integrator, int, train_guiding)
+@@ -238,12 +261,15 @@ KERNEL_STRUCT_MEMBER(integrator, int, use_guiding_direct_light)
+ KERNEL_STRUCT_MEMBER(integrator, int, use_guiding_mis_weights)
+ KERNEL_STRUCT_MEMBER(integrator, int, pad1)
+ 
++/* Avoid specializing the pipeline on per-frame sub-pixel jitter. */
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(integrator, float2, pixel_jitter)
+ KERNEL_STRUCT_END(KernelIntegrator)
+ 
+ /* Image. */
+ 
+ KERNEL_STRUCT_BEGIN(KernelImage, image)
++KERNEL_STRUCT_MEMBER_DONT_SPECIALIZE
+ KERNEL_STRUCT_MEMBER(image, float, mip_bias)
+ 
+ /* Padding. */
+diff --git a/intern/cycles/kernel/device/gpu/kernel.h b/intern/cycles/kernel/device/gpu/kernel.h
+index 0b41a82..9aa3383 100644
+--- a/intern/cycles/kernel/device/gpu/kernel.h
++++ b/intern/cycles/kernel/device/gpu/kernel.h
+@@ -179,13 +179,14 @@ ccl_gpu_kernel_postfix
+ ccl_gpu_kernel(GPU_KERNEL_BLOCK_NUM_THREADS, GPU_KERNEL_MAX_REGISTERS)
+     ccl_gpu_kernel_signature(integrator_intersect_shadow,
+                              const ccl_global int *path_index_array,
++                             ccl_global float *render_buffer,
+                              const int work_size)
+ {
+   const int global_index = ccl_gpu_global_id_x();
+ 
+   if (ccl_gpu_kernel_within_bounds(global_index, work_size)) {
+     const int state = (path_index_array) ? path_index_array[global_index] : global_index;
+-    ccl_gpu_kernel_call(integrator_intersect_shadow(ccl_gpu_kernel_kg, state));
++    ccl_gpu_kernel_call(integrator_intersect_shadow(ccl_gpu_kernel_kg, state, render_buffer));
+   }
+ }
+ ccl_gpu_kernel_postfix
+diff --git a/intern/cycles/kernel/device/hiprt/kernel.cpp b/intern/cycles/kernel/device/hiprt/kernel.cpp
+index ce77717..b735fc1 100644
+--- a/intern/cycles/kernel/device/hiprt/kernel.cpp
++++ b/intern/cycles/kernel/device/hiprt/kernel.cpp
+@@ -47,6 +47,7 @@ ccl_gpu_kernel_postfix
+ ccl_gpu_kernel_threads(GPU_HIPRT_KERNEL_BLOCK_NUM_THREADS)
+     ccl_gpu_kernel_signature(integrator_intersect_shadow,
+                              const ccl_global int *path_index_array,
++                             ccl_global float *render_buffer,
+                              const int work_size,
+                              ccl_global hiprtGlobalStackBuffer stack_buffer)
+ {
+@@ -55,7 +56,7 @@ ccl_gpu_kernel_threads(GPU_HIPRT_KERNEL_BLOCK_NUM_THREADS)
+   if (global_index < work_size) {
+     HIPRT_INIT_KERNEL_GLOBAL()
+     const int state = (path_index_array) ? path_index_array[global_index] : global_index;
+-    ccl_gpu_kernel_call(integrator_intersect_shadow(kg, state));
++    ccl_gpu_kernel_call(integrator_intersect_shadow(kg, state, render_buffer));
+   }
+ }
+ ccl_gpu_kernel_postfix
+diff --git a/intern/cycles/kernel/device/metal/bvh.h b/intern/cycles/kernel/device/metal/bvh.h
+index 3f675ad..d06a311 100644
+--- a/intern/cycles/kernel/device/metal/bvh.h
++++ b/intern/cycles/kernel/device/metal/bvh.h
+@@ -381,13 +381,8 @@ ccl_device_intersect bool scene_intersect_local(KernelGlobals kg,
+     local_isect->hits[0].u = intersection.triangle_barycentric_coord.x;
+     local_isect->hits[0].v = intersection.triangle_barycentric_coord.y;
+     local_isect->hits[0].t = intersection.distance;
+-
+-    const int position_offset = kernel_data_fetch(objects, local_object).position_offset;
+-    const packed_uint3 tri_vindex = kernel_data_fetch(tri_vindex, prim);
+-    const float3 tri_a = float3(kernel_data_fetch(tri_verts, position_offset + tri_vindex.x));
+-    const float3 tri_b = float3(kernel_data_fetch(tri_verts, position_offset + tri_vindex.y));
+-    const float3 tri_c = float3(kernel_data_fetch(tri_verts, position_offset + tri_vindex.z));
+-    local_isect->Ng[0] = normalize(cross(tri_b - tri_a, tri_c - tri_a));
++    /* P2-05: No single_hit caller (subsurface_random_walk, svm/raycast, osl) reads Ng[0];
++     * skip the 5 dependent vertex fetches and cross/normalize. */
+     return true;
+   }
+   else {
+diff --git a/intern/cycles/kernel/device/metal/kernel.metal b/intern/cycles/kernel/device/metal/kernel.metal
+index 4077f62..574a539 100644
+--- a/intern/cycles/kernel/device/metal/kernel.metal
++++ b/intern/cycles/kernel/device/metal/kernel.metal
+@@ -321,10 +321,14 @@ inline TReturnType metalrt_visibility_test(
+ {
+   TReturnType result;
+ 
+-  if ((kernel_data_fetch(objects, object).visibility & payload.visibility) == 0) {
+-    result.accept = false;
+-    result.continue_search = true;
+-    return result;
++  /* Hardware 8-bit instance mask already filters low-byte visibility bits; only fetch
++   * objects[object].visibility when high bits (shadow-catcher pass) are present. */
++  if (payload.visibility & ~0xFFu) {
++    if ((kernel_data_fetch(objects, object).visibility & payload.visibility) == 0) {
++      result.accept = false;
++      result.continue_search = true;
++      return result;
++    }
+   }
+ 
+ #  ifdef __HAIR__
+@@ -373,9 +377,11 @@ inline TReturnType metalrt_visibility_test_shadow(
+ {
+   TReturnType result;
+ 
+-  if ((kernel_data_fetch(objects, object).visibility & payload.visibility) == 0) {
+-    result.accept = false;
+-    return result;
++  if (payload.visibility & ~0xFFu) {
++    if ((kernel_data_fetch(objects, object).visibility & payload.visibility) == 0) {
++      result.accept = false;
++      return result;
++    }
+   }
+ 
+ #  ifdef __HAIR__
+@@ -442,9 +448,11 @@ __intersection__tri(constant KernelParamsMetal &launch_params_metal [[buffer(1)]
+   PrimitiveIntersectionResult result;
+   result.continue_search = true;
+ 
+-  if ((kernel_data_fetch(objects, object).visibility & payload.visibility) == 0) {
+-    result.accept = false;
+-    return result;
++  if (payload.visibility & ~0xFFu) {
++    if ((kernel_data_fetch(objects, object).visibility & payload.visibility) == 0) {
++      result.accept = false;
++      return result;
++    }
+   }
+ 
+   result.accept = (payload.self_object != object ||
+diff --git a/intern/cycles/kernel/device/optix/kernel.cu b/intern/cycles/kernel/device/optix/kernel.cu
+index efc9d16..77a7099 100644
+--- a/intern/cycles/kernel/device/optix/kernel.cu
++++ b/intern/cycles/kernel/device/optix/kernel.cu
+@@ -37,7 +37,7 @@ extern "C" __global__ void __raygen__kernel_optix_integrator_intersect_shadow()
+   const int path_index = (kernel_params.path_index_array) ?
+                              kernel_params.path_index_array[global_index] :
+                              global_index;
+-  integrator_intersect_shadow(nullptr, path_index);
++  integrator_intersect_shadow(nullptr, path_index, kernel_params.render_buffer);
+ }
+ 
+ extern "C" __global__ void __raygen__kernel_optix_integrator_intersect_subsurface()
+diff --git a/intern/cycles/kernel/integrator/intersect_shadow.h b/intern/cycles/kernel/integrator/intersect_shadow.h
+index 42be035..fdfff0c 100644
+--- a/intern/cycles/kernel/integrator/intersect_shadow.h
++++ b/intern/cycles/kernel/integrator/intersect_shadow.h
+@@ -9,6 +9,13 @@
+ 
+ #include "kernel/bvh/bvh.h"
+ 
++#ifdef __KERNEL_GPU__
++#  include "kernel/film/light_passes.h"
++#  ifdef __VOLUME__
++#    include "kernel/integrator/volume_stack.h"
++#  endif
++#endif
++
+ #include "kernel/integrator/state.h"
+ #include "kernel/integrator/state_flow.h"
+ #include "kernel/integrator/state_util.h"
+@@ -149,7 +156,9 @@ ccl_device bool integrate_intersect_shadow_transparent(KernelGlobals kg,
+ }
+ #endif
+ 
+-ccl_device void integrator_intersect_shadow(KernelGlobals kg, IntegratorShadowState state)
++ccl_device void integrator_intersect_shadow(KernelGlobals kg,
++                                            IntegratorShadowState state,
++                                            ccl_global float *ccl_restrict render_buffer)
+ {
+   PROFILING_INIT(kg, PROFILING_INTERSECT_SHADOW);
+ 
+@@ -176,11 +185,25 @@ ccl_device void integrator_intersect_shadow(KernelGlobals kg, IntegratorShadowSt
+     return;
+   }
+ 
+-  /* Hit nothing or transparent surfaces, continue to shadow kernel
+-   * for shading and render buffer output.
+-   *
+-   * TODO: could also write to render buffer directly if no transparent shadows?
+-   * Could save a kernel execution for the common case. */
++#ifdef __KERNEL_GPU__
++  /* Unoccluded shadow rays with no transparent hits and an empty shadow volume stack only need to
++   * write direct light to the film and terminate (matching shade_shadow.h; guiding is CPU-only). */
++  if (INTEGRATOR_STATE(state, shadow_path, packed_num_hits) == 0
++#  ifdef __VOLUME__
++      && integrator_state_shadow_volume_stack_is_empty(kg, state)
++#  endif
++  )
++  {
++    film_write_direct_light(kg, state, render_buffer);
++    integrator_shadow_path_terminate(state, DEVICE_KERNEL_INTEGRATOR_INTERSECT_SHADOW);
++    return;
++  }
++#else
++  (void)render_buffer;
++#endif
++
++  /* Hit transparent surfaces or travelling through a volume, continue to shadow kernel
++   * for shading and render buffer output. */
+   integrator_shadow_path_next(
+       state, DEVICE_KERNEL_INTEGRATOR_INTERSECT_SHADOW, DEVICE_KERNEL_INTEGRATOR_SHADE_SHADOW);
+ }
+diff --git a/intern/cycles/kernel/integrator/megakernel.h b/intern/cycles/kernel/integrator/megakernel.h
+index 25b9710..96d6aa8 100644
+--- a/intern/cycles/kernel/integrator/megakernel.h
++++ b/intern/cycles/kernel/integrator/megakernel.h
+@@ -32,7 +32,7 @@ ccl_device void integrator_megakernel(KernelGlobals kg,
+     if (shadow_queued_kernel) {
+       switch (shadow_queued_kernel) {
+         case DEVICE_KERNEL_INTEGRATOR_INTERSECT_SHADOW:
+-          integrator_intersect_shadow(kg, &state->shadow);
++          integrator_intersect_shadow(kg, &state->shadow, render_buffer);
+           continue;
+         case DEVICE_KERNEL_INTEGRATOR_SHADE_SHADOW:
+           integrator_shade_shadow(kg, &state->shadow, render_buffer);
+@@ -55,7 +55,7 @@ ccl_device void integrator_megakernel(KernelGlobals kg,
+     if (ao_queued_kernel) {
+       switch (ao_queued_kernel) {
+         case DEVICE_KERNEL_INTEGRATOR_INTERSECT_SHADOW:
+-          integrator_intersect_shadow(kg, &state->ao);
++          integrator_intersect_shadow(kg, &state->ao, render_buffer);
+           break;
+         case DEVICE_KERNEL_INTEGRATOR_SHADE_SHADOW:
+           integrator_shade_shadow(kg, &state->ao, render_buffer);
+diff --git a/intern/cycles/kernel/integrator/shadow_state_template.h b/intern/cycles/kernel/integrator/shadow_state_template.h
+index 3f071ae..54632f5 100644
+--- a/intern/cycles/kernel/integrator/shadow_state_template.h
++++ b/intern/cycles/kernel/integrator/shadow_state_template.h
+@@ -4,37 +4,51 @@
+ 
+ /********************************* Shadow Path State **************************/
+ 
+-KERNEL_STRUCT_BEGIN(shadow_path)
++/* Packed always-on shadow_path fields ordered by alignment: 48 bytes (46 B payload + 2 B tail
++ * padding). queued_kernel and feature-gated members remain separate arrays. */
++KERNEL_STRUCT_BEGIN_PACKED(shadow_path, KERNEL_FEATURE_PATH_TRACING)
+ /* Index of a pixel within the device render buffer. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint32_t, render_pixel_index, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint32_t, render_pixel_index, KERNEL_FEATURE_PATH_TRACING)
+ /* Current sample number. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint32_t, sample, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint32_t, sample, KERNEL_FEATURE_PATH_TRACING)
+ /* Random number generator per-pixel info. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint32_t, rng_pixel, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint32_t, rng_pixel, KERNEL_FEATURE_PATH_TRACING)
++/* enum PathRayFlag */
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint32_t, flag, KERNEL_FEATURE_PATH_TRACING)
++/* Throughput. */
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, PackedSpectrum, throughput, KERNEL_FEATURE_PATH_TRACING)
+ /* Random number dimension offset. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, rng_offset, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint16_t, rng_offset, KERNEL_FEATURE_PATH_TRACING)
+ /* Current ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint16_t, bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current transparent ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, transparent_bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint16_t, transparent_bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current diffuse ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, diffuse_bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint16_t, diffuse_bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current glossy ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, glossy_bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint16_t, glossy_bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current transmission ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, transmission_bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint16_t, transmission_bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current volume bounds ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, volume_bounds_bounce, KERNEL_FEATURE_PATH_TRACING)
+-/* Current portal ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, portal_bounce, KERNEL_FEATURE_NODE_PORTAL)
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path,
++                            uint16_t,
++                            volume_bounds_bounce,
++                            KERNEL_FEATURE_PATH_TRACING)
++/* Packed number of intersections found by ray-tracing, and on GPU also the resume hit index
++ * and skip_volume flag for cache miss handling.
++ * Note that this is the total number of intersections for the shadow ray.
++ * The number of recorded intersections in the shadow_isect array might be different as it contains
++ * up INTEGRATOR_SHADOW_ISECT_SIZE closest intersections. */
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint16_t, packed_num_hits, KERNEL_FEATURE_PATH_TRACING)
++/* enum PathRayVisibilityFlag, limited to bits from PATH_RAY_VISIBILITY_ALL  */
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint8_t, visibility, KERNEL_FEATURE_PATH_TRACING)
++/* Light group. */
++KERNEL_STRUCT_MEMBER_PACKED(shadow_path, uint8_t, lightgroup, KERNEL_FEATURE_PATH_TRACING)
++/* Separate arrays: hot scan key and feature-gated members. */
+ /* DeviceKernel bit indicating queued kernels. */
+ KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, queued_kernel, KERNEL_FEATURE_PATH_TRACING)
+-/* enum PathRayVisibilityFlag, limited to bits from PATH_RAY_VISIBILITY_ALL  */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint8_t, visibility, KERNEL_FEATURE_PATH_TRACING)
+-/* enum PathRayFlag */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint32_t, flag, KERNEL_FEATURE_PATH_TRACING)
+-/* Throughput. */
+-KERNEL_STRUCT_MEMBER(shadow_path, PackedSpectrum, throughput, KERNEL_FEATURE_PATH_TRACING)
++/* Current portal ray bounce depth. */
++KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, portal_bounce, KERNEL_FEATURE_NODE_PORTAL)
+ /* Throughput for shadow pass. */
+ KERNEL_STRUCT_MEMBER(shadow_path,
+                      PackedSpectrum,
+@@ -49,14 +63,6 @@ KERNEL_STRUCT_MEMBER(shadow_path,
+                      SpectrumCompressedOnGPU,
+                      pass_glossy_weight,
+                      KERNEL_FEATURE_LIGHT_PASSES)
+-/* Packed number of intersections found by ray-tracing, and on GPU also the resume hit index
+- * and skip_volume flag for cache miss handling.
+- * Note that this is the total number of intersections for the shadow ray.
+- * The number of recorded intersections in the shadow_isect array might be different as it contains
+- * up INTEGRATOR_SHADOW_ISECT_SIZE closest intersections. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint16_t, packed_num_hits, KERNEL_FEATURE_PATH_TRACING)
+-/* Light group. */
+-KERNEL_STRUCT_MEMBER(shadow_path, uint8_t, lightgroup, KERNEL_FEATURE_PATH_TRACING)
+ /* Path guiding. */
+ KERNEL_STRUCT_MEMBER(shadow_path,
+                      SpectrumCompressedOnGPU,
+diff --git a/intern/cycles/kernel/integrator/state_template.h b/intern/cycles/kernel/integrator/state_template.h
+index eeeca4d..bbebc51 100644
+--- a/intern/cycles/kernel/integrator/state_template.h
++++ b/intern/cycles/kernel/integrator/state_template.h
+@@ -4,65 +4,74 @@
+ 
+ /************************************ Path State *****************************/
+ 
+-KERNEL_STRUCT_BEGIN(path)
++/* Packed always-on path fields ordered by alignment: exactly 64 bytes (zero padding, two paths
++ * per 128-byte Apple Silicon cache line). Scan/sort keys, rarely-used scalars (optical_depth,
++ * min_ray_pdf), and feature-gated members stay separate arrays. */
++KERNEL_STRUCT_BEGIN_PACKED(path, KERNEL_FEATURE_PATH_TRACING)
+ /* Index of a pixel within the device render buffer where this path will write its result.
+  * To get an actual offset within the buffer the value needs to be multiplied by the
+  * `kernel_data.film.pass_stride`.
+  *
+  * The multiplication is delayed for later, so that state can use 32bit integer. */
+-KERNEL_STRUCT_MEMBER(path, uint32_t, render_pixel_index, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint32_t, render_pixel_index, KERNEL_FEATURE_PATH_TRACING)
+ /* Current sample number. */
+-KERNEL_STRUCT_MEMBER(path, uint32_t, sample, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint32_t, sample, KERNEL_FEATURE_PATH_TRACING)
++/* Random number generator per-pixel info. */
++KERNEL_STRUCT_MEMBER_PACKED(path, uint32_t, rng_pixel, KERNEL_FEATURE_PATH_TRACING)
++/* enum PathRayFlag */
++KERNEL_STRUCT_MEMBER_PACKED(path, uint32_t, flag, KERNEL_FEATURE_PATH_TRACING)
++/* Normal at last scatter point for light tree. */
++KERNEL_STRUCT_MEMBER_PACKED(path, packed_float3, mis_origin_n, KERNEL_FEATURE_PATH_TRACING)
++/* Throughput. */
++KERNEL_STRUCT_MEMBER_PACKED(path, PackedSpectrum, throughput, KERNEL_FEATURE_PATH_TRACING)
++/* Multiple importance sampling
++ * The PDF of BSDF sampling at the last scatter point, which is at ray distance
++ * zero and distance. Note that transparency and volume attenuation increase
++ * the ray tmin but keep P unmodified so that this works. */
++KERNEL_STRUCT_MEMBER_PACKED(path, float, mis_ray_pdf, KERNEL_FEATURE_PATH_TRACING)
+ /* Current ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(path, uint16_t, bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint16_t, bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current transparent ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(path, uint16_t, transparent_bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint16_t, transparent_bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current diffuse ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(path, uint16_t, diffuse_bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint16_t, diffuse_bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current glossy ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(path, uint16_t, glossy_bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint16_t, glossy_bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current transmission ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(path, uint16_t, transmission_bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint16_t, transmission_bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current volume ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(path, uint16_t, volume_bounce, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint16_t, volume_bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Current volume bounds ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(path, uint16_t, volume_bounds_bounce, KERNEL_FEATURE_PATH_TRACING)
+-/* Current portal ray bounce depth. */
+-KERNEL_STRUCT_MEMBER(path, uint16_t, portal_bounce, KERNEL_FEATURE_NODE_PORTAL)
+-/* DeviceKernel bit indicating queued kernels. */
+-KERNEL_STRUCT_MEMBER(path, uint16_t, queued_kernel, KERNEL_FEATURE_PATH_TRACING)
+-/* Random number generator per-pixel info. */
+-KERNEL_STRUCT_MEMBER(path, uint32_t, rng_pixel, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint16_t, volume_bounds_bounce, KERNEL_FEATURE_PATH_TRACING)
+ /* Random number dimension offset. */
+-KERNEL_STRUCT_MEMBER(path, uint16_t, rng_offset, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint16_t, rng_offset, KERNEL_FEATURE_PATH_TRACING)
++/* Continuation probability for path termination. */
++KERNEL_STRUCT_MEMBER_PACKED(path,
++                            FloatCompressedOnGPU,
++                            continuation_probability,
++                            KERNEL_FEATURE_PATH_TRACING)
+ /* enum PathRayVisibilityFlag, limited to bits from PATH_RAY_VISIBILITY_ALL */
+-KERNEL_STRUCT_MEMBER(path, uint8_t, visibility, KERNEL_FEATURE_PATH_TRACING)
+-/* enum PathRayFlag */
+-KERNEL_STRUCT_MEMBER(path, uint32_t, flag, KERNEL_FEATURE_PATH_TRACING)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint8_t, visibility, KERNEL_FEATURE_PATH_TRACING)
+ /* enum PathRayMNEE */
+-KERNEL_STRUCT_MEMBER(path, uint8_t, mnee, KERNEL_FEATURE_PATH_TRACING)
+-/* Index of shadow state path used for storing MNEE state. */
+-KERNEL_STRUCT_MEMBER(path, int, mnee_shadow_state, KERNEL_FEATURE_MNEE)
++KERNEL_STRUCT_MEMBER_PACKED(path, uint8_t, mnee, KERNEL_FEATURE_PATH_TRACING)
++/* Separate arrays: hot scan/sort keys read as raw arrays over the full state pool. */
++/* DeviceKernel bit indicating queued kernels. */
++KERNEL_STRUCT_MEMBER(path, uint16_t, queued_kernel, KERNEL_FEATURE_PATH_TRACING)
++/* Shader sorting. */
++/* TODO: compress as uint16? or leave out entirely and recompute key in sorting code? */
++KERNEL_STRUCT_MEMBER(path, uint32_t, shader_sort_key, KERNEL_FEATURE_PATH_TRACING)
++/* Separate arrays: infrequently accessed scalars kept outside packed_path to preserve 64B size. */
+ /* Majorant volume optical depth. */
+ KERNEL_STRUCT_MEMBER(path, float, optical_depth, KERNEL_FEATURE_PATH_TRACING)
+-/* Multiple importance sampling
+- * The PDF of BSDF sampling at the last scatter point, which is at ray distance
+- * zero and distance. Note that transparency and volume attenuation increase
+- * the ray tmin but keep P unmodified so that this works. */
+-KERNEL_STRUCT_MEMBER(path, float, mis_ray_pdf, KERNEL_FEATURE_PATH_TRACING)
+-/* Object at last scatter point for light linking. */
+-KERNEL_STRUCT_MEMBER(path, int, mis_ray_object, KERNEL_FEATURE_LIGHT_LINKING)
+-/* Normal at last scatter point for light tree. */
+-KERNEL_STRUCT_MEMBER(path, packed_float3, mis_origin_n, KERNEL_FEATURE_PATH_TRACING)
+ /* Filter glossy. */
+ KERNEL_STRUCT_MEMBER(path, float, min_ray_pdf, KERNEL_FEATURE_PATH_TRACING)
+-/* Continuation probability for path termination. */
+-KERNEL_STRUCT_MEMBER(path,
+-                     FloatCompressedOnGPU,
+-                     continuation_probability,
+-                     KERNEL_FEATURE_PATH_TRACING)
+-/* Throughput. */
+-KERNEL_STRUCT_MEMBER(path, PackedSpectrum, throughput, KERNEL_FEATURE_PATH_TRACING)
++/* Separate arrays: feature-gated members. */
++/* Current portal ray bounce depth. */
++KERNEL_STRUCT_MEMBER(path, uint16_t, portal_bounce, KERNEL_FEATURE_NODE_PORTAL)
++/* Index of shadow state path used for storing MNEE state. */
++KERNEL_STRUCT_MEMBER(path, int, mnee_shadow_state, KERNEL_FEATURE_MNEE)
++/* Object at last scatter point for light linking. */
++KERNEL_STRUCT_MEMBER(path, int, mis_ray_object, KERNEL_FEATURE_LIGHT_LINKING)
+ /* Factor to multiple with throughput to get remove any guiding PDFS.
+  * Such throughput without guiding PDFS is used for Russian roulette termination. */
+ KERNEL_STRUCT_MEMBER(path, float, unguided_throughput, KERNEL_FEATURE_PATH_GUIDING)
+@@ -80,9 +89,6 @@ KERNEL_STRUCT_MEMBER(path,
+                      SpectrumCompressedOnGPU,
+                      denoising_feature_throughput,
+                      KERNEL_FEATURE_DENOISING)
+-/* Shader sorting. */
+-/* TODO: compress as uint16? or leave out entirely and recompute key in sorting code? */
+-KERNEL_STRUCT_MEMBER(path, uint32_t, shader_sort_key, KERNEL_FEATURE_PATH_TRACING)
+ KERNEL_STRUCT_END(path)
+ 
+ /************************************** Ray ***********************************/
+diff --git a/intern/cycles/kernel/types.h b/intern/cycles/kernel/types.h
+index dfac597..f59bc17 100644
+--- a/intern/cycles/kernel/types.h
++++ b/intern/cycles/kernel/types.h
+@@ -708,6 +708,9 @@ struct Intersection {
+ #  undef KERNEL_STRUCT_END_ARRAY
+ #  undef KERNEL_STRUCT_VOLUME_STACK_SIZE
+ 
++static_assert(sizeof(packed_path) == 64, "packed_path must remain 64 bytes (half a 128B cache line)");
++static_assert(sizeof(packed_shadow_path) == 48, "packed_shadow_path expected to be 48 bytes");
++
+ #endif
+ 
+ /* Primitives */
+diff --git a/intern/cycles/session/session.cpp b/intern/cycles/session/session.cpp
+index 4b6a9dd..cafe08f 100644
+--- a/intern/cycles/session/session.cpp
++++ b/intern/cycles/session/session.cpp
+@@ -426,16 +426,25 @@ RenderWork Session::run_update_for_next_iteration()
+     scene_lock.unlock();
+ 
+     path_trace_->load_kernels();
+-    path_trace_->alloc_work_memory();
++    /* A hint above INT_MAX cannot lower the device's state count. Check before multiplying
++     * by samples so even maximum-size, maximum-sample renders cannot overflow. */
++    const int64_t pixels = int64_t(width) * height;
++    const int64_t max_paths_hint = params.background && params.samples > 0 &&
++                                           pixels <= INT_MAX / params.samples ?
++                                       pixels * params.samples :
++                                       0;
++    path_trace_->alloc_work_memory(max_paths_hint);
+ 
+     /* Wait for device to be ready (e.g. finish any background compilations). */
+     string device_status;
++    int sleep_ms = 1;
+     while (!device->is_ready(device_status)) {
+       progress.set_status(device_status);
+       if (progress.get_cancel()) {
+         break;
+       }
+-      std::this_thread::sleep_for(std::chrono::milliseconds(200));
++      std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
++      sleep_ms = std::min(sleep_ms * 2, 20);
+     }
+ 
+     progress.add_skip_time(update_timer, params.background);
