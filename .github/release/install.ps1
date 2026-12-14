@@ -616,6 +616,10 @@ param(
             Write-Host "Installed $name $version ($channel) to $target"
             Write-Host "  $installed"
             Write-Host "  $shim"
+            if (Test-Path -LiteralPath "$current\skills\baku" -PathType Container) {
+                Write-Host "Bundled baku skill: $current\skills\baku"
+                Write-Host "Copy or symlink it to ~/.config/opencode/skills/baku or ~/.claude/skills/baku, then run $cli guide."
+            }
             if ($removed.Count -gt 0) { Write-Host "Removed $($removed -join ', ')." }
             if ($pathState -eq 'added') {
                 Write-Host "Added $shimDir to your PATH; open a new terminal to run $cli."

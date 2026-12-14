@@ -299,6 +299,10 @@ if [ -L "$dir/$cli-daemon" ] && [ "$(readlink "$dir/$cli-daemon")" = "$prefix/bi
 fi
 
 echo "Installed $("$prefix/current/bin/$cli" --version) to $prefix/versions/$version, linked from $dir/$cli"
+if [ -d "$prefix/current/skills/baku" ]; then
+  echo "Bundled baku skill: $prefix/current/skills/baku"
+  echo "Copy or symlink it to ~/.config/opencode/skills/baku or ~/.claude/skills/baku, then run $cli guide."
+fi
 case ":$PATH:" in
   *":$dir:"*) ;;
   *) echo "Add $dir to your PATH to run $cli, for example:"
