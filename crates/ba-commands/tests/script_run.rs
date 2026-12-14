@@ -52,6 +52,57 @@ impl<'a> Session<'a> {
 }
 
 #[test]
+fn bulk_read_returns_owned_arrays_and_validates_the_source() {
+    shared_engine(|eng| {
+        let mut s = Session::new(eng);
+        s.script(
+            r#"
+            const plane = D.objects.new("Plane", D.meshes.new("Plane"));
+            C.scene.collection.objects.link(plane);
+            bulk.mesh_upload({object:"Plane",positions:new Float32Array([0,0,0,1,0,0,1,1,0,0,1,0]),
+                face_vertices:new Int32Array([0,1,2,3]), face_sizes:new Int32Array([4])});
+            plane.modifiers.new("Smooth","SUBSURF").levels = 1;
+        "#,
+        )
+        .unwrap();
+        let read = s.script(r#"
+            const base = bulk.mesh_read({object:"Plane", evaluated:false,normals:false});
+            base.positions[0] = 123;
+            const evaluated = ba.bulk.mesh_read({object:"Plane"});
+            return [bulk.mesh_read({object:"Plane",evaluated:false}).positions[0],
+                base.positions.length,base.normals === undefined,base.uvs === undefined,base.colors === undefined,
+                evaluated.positions.length,evaluated.normals.length,[...evaluated.face_sizes],
+                evaluated.face_vertices.length,[...evaluated.material_indices]];
+        "#).unwrap();
+        assert_eq!(
+            read["result"],
+            json!([
+                0,
+                12,
+                true,
+                true,
+                true,
+                27,
+                27,
+                [4, 4, 4, 4],
+                16,
+                [0, 0, 0, 0]
+            ])
+        );
+        assert!(read.get("changed").is_none(), "{read}");
+        for (args, code) in [
+            ("object:'absent'", "NOT_FOUND"),
+            ("object:'Plane',evaluated:1", "VALIDATION_ERROR"),
+        ] {
+            let error = s
+                .script(&format!("bulk.mesh_read({{{args}}})"))
+                .unwrap_err();
+            assert_eq!(error.code.as_str(), code, "{error:?}");
+        }
+    });
+}
+
+#[test]
 fn script_run_calls_commands_reports_calls_and_errors() {
     shared_engine(calls_commands_reports_calls_and_errors);
 }

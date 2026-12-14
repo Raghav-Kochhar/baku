@@ -68,7 +68,7 @@ fn config_properties() -> Value {
             "type": "integer",
             "minimum": 1,
             "maximum": 86400000,
-            "description": "Budget of a script.run that passes no timeout_ms: its own work, GPU admission and initial Cycles kernel compilation waits left out; a run past it stops with TIMEOUT and is rolled back. Nothing else bounds a command; clients wait as long as the daemon works on it. Without persist, config.set applies it to this session's next script.run. Env BAKU_DEFAULT_TIMEOUT_MS."
+            "description": "Budget of a script.run that passes no timeout_ms: its own work, excluding frame, sheet and sequence renders, GPU admission and initial Cycles kernel compilation; a run past it stops with TIMEOUT and is rolled back. Nothing else bounds a command; clients wait as long as the daemon works on it. Without persist, config.set applies it to this session's next script.run. Env BAKU_DEFAULT_TIMEOUT_MS."
         },
         "idle_shutdown_secs": {
             "type": "integer",

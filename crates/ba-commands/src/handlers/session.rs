@@ -297,6 +297,25 @@ fn build_info() -> Value {
     })
 }
 
+/// Only seed a *new* scene. AUTO follows scene.cycles.device before it ever
+/// starts a renderer; Blender's factory CPU value otherwise bypasses Metal
+/// and its shared kernel cache entirely. Never change an opened scene or a
+/// script's subsequent choice, and keep the editor itself GPU-free.
+pub fn init_scene_device(
+    engine: &blender_sys::BlenderEngine,
+    config: &ba_protocol::BaConfig,
+) -> Result<(), CommandError> {
+    if cfg!(target_os = "macos")
+        && crate::render_executor::enabled()
+        && matches!(config.cycles_device.as_str(), "AUTO" | "METAL")
+    {
+        engine
+            .rna_set_str("scene.cycles.device", "GPU")
+            .map_err(map_shim_err)?;
+    }
+    Ok(())
+}
+
 fn handle_reset(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Value, CommandError> {
     // The same ResetSpec the pending-reset path describes, so a reset reply does not
     // depend on whether a daemon produced it.
@@ -304,6 +323,7 @@ fn handle_reset(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Value, C
     ctx.engine
         .file_reset(reset.width, reset.height, reset.samples, reset.fps)
         .map_err(map_shim_err)?;
+    init_scene_device(ctx.engine, ctx.config)?;
     if reset.clear_snapshots {
         ctx.state.clear_snapshots();
     }

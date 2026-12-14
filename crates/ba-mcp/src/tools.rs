@@ -527,6 +527,7 @@ pub fn output_schema(spec: &CommandSpec) -> Value {
     // schema is open, so calls can still return them without growing tools/list.
     if let Some(Value::Object(props)) = root.get_mut("properties") {
         props.remove("kernel_compile_ms");
+        props.remove("device_fallback_reason");
         props.remove("farm_ineligibility");
         props.remove("frame_reuse");
         if matches!(spec.name.as_str(), "bake.physics" | "script.run") {

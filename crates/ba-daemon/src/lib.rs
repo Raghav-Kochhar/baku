@@ -445,6 +445,10 @@ pub fn serve_with_setup(
     }
     boot::enter(Stage::Devices);
     let started = actor::start(&engine, &opts);
+    if restore.is_none() {
+        ba_commands::handlers::session::init_scene_device(&engine, &started.0)
+            .map_err(|e| e.message)?;
+    }
 
     let queue = Arc::new(JobQueue::new(opts.max_jobs_retained));
     let mut state = ba_commands::SessionState::in_dir(&opts.session_id, scratch);

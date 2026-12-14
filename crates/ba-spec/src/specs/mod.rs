@@ -136,6 +136,12 @@ fn with_render_status(mut spec: CommandSpec) -> CommandSpec {
                 "additionalProperties":false
             }));
         }
+        if matches!(
+            spec.name.as_str(),
+            "render.frame" | "render.sequence" | "render.contact_sheet"
+        ) {
+            props.insert("device_fallback_reason".into(), serde_json::json!({"type":"string","description":"Why Cycles AUTO used CPU, also included in warnings."}));
+        }
         if spec.name == "render.sequence" {
             props.insert("frame_reuse".into(), serde_json::json!({
                 "type":"object",

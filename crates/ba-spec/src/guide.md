@@ -31,6 +31,7 @@ Model
   rewritten file is read anew. A module imports what it uses (import bpy from 'bpy';
   import { Vector } from 'mathutils'; import data from './look.json' with { type: 'json' });
   programs also have D, C, bpy and the mathutils names as globals.
+  An absolute script path may be outside root. Sibling imports do not grant fs access.
   script.run takes the program inline as code, path for an existing file, or text, the name of
   a Text datablock; session.open {run_scripts: true} runs a .blend's registered (use_module) ones.
   A program a file carries (text, or a run_scripts block) runs in a closed in-memory
@@ -105,9 +106,10 @@ Append from a library .blend
   (null when unmarked).
 
 Blender 5.3 itself
-  sockets by name, never index; 5.x names: Subsurface Weight, Specular IOR Level, Emission
+  prefer named sockets; 5.x names: Subsurface Weight, Specular IOR Level, Emission
   Color, Emission Strength (default 0). A polymorphic node repeats names: set
   mix.data_type = 'RGBA', then mix.inputs.get('A') / .get('B') / outputs.get('Result').
+  ShaderNodeMix: use A/B/Result by name; ShaderNodeMath and ShaderNodeVectorMath repeat Value/Vector, so use inputs[0] / inputs[1].
   matrix_world is stale after location, rotation or scale writes until C.view_layer.update().
   EEVEE glass and water render black unless material.use_raytrace_refraction and
   C.scene.eevee.use_raytracing are both on.
@@ -152,6 +154,7 @@ bpy to JS (same spelling otherwise: coll['name'], coll[0], ob['prop'], bpy.ops.x
   ob['k'] = 2.0     a new property is INT; an existing FLOAT stays FLOAT; null stores None
   ctrl['k'] = v     tags the owner for drivers
   foreach_get/_set  typed or plain arrays: vertices, UVs, shape keys, Image.pixels, keyframe_points
+  bulk.mesh_read    {object:'Cube'} returns evaluated typed arrays; evaluated:false reads the base mesh
   bulk.*            typed arrays: mesh_upload, vertex_groups, vertex_group_weights;
                     ba describe bulk.<name>
   bl_ops.warnings() the warnings a bl_ops JavaScript operator just reported (a mesh with no
@@ -173,7 +176,7 @@ Errors, jobs, config
   details.saved lists the files it saved, which keep its edits. ba and MCP wait as long as
   the daemon works on a command; a script's one limit is timeout_ms (ba script --timeout_ms N,
   after the command), default config default_timeout_ms (config.set it for the session); time
-  waiting for a GPU is not counted.
+  rendering frames, sheets and sequences or waiting for a GPU is not counted.
   config.set takes each key as a param ({log_level: 'debug'}): this session only; persist: true
   writes the config file, which every running daemon reads.
   Use session.shutdown when done.

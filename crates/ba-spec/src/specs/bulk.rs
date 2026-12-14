@@ -60,6 +60,42 @@ pub fn specs() -> Vec<CommandSpec> {
             plane: CommandPlane::Scene,
         },
         CommandSpec {
+            name: "bulk.mesh_read".into(),
+            category: "bulk".into(),
+            summary: "Reads evaluated or base mesh arrays; for .glb use asset.export (apply_modifiers:true).".into(),
+            description: "In script.run use bulk.mesh_read({object:'Cube'}) (also ba.bulk). Object-local coordinates, polygon order as in mesh_upload. Includes viewport modifiers and Geometry Nodes by default; realize instances first. For a .glb file use asset.export with apply_modifiers:true (default).".into(),
+            side_effects: "None; the arrays are independent copies.".into(),
+            cost_hint: "One bulk read per attribute, plus depsgraph evaluation when requested; no JSON.".into(),
+            params_schema: json!({
+                "type":"object", "required":["object"], "additionalProperties":false,
+                "properties":{
+                    "object":{"type":"string","description":"Mesh object name."},
+                    "evaluated":{"type":"boolean","default":true,"description":"False for the original mesh before modifiers."},
+                    "normals":{"type":"boolean","default":true,"description":"Include vertex normals."}
+                }
+            }),
+            result_schema: json!({
+                "type":"object", "required":["positions","face_vertices","face_sizes","material_indices"],
+                "properties":{
+                    "positions":{"type":"Float32Array","description":"XYZ per vertex."},
+                    "normals":{"type":"Float32Array","description":"XYZ per vertex."},
+                    "face_vertices":{"type":"Int32Array","description":"Vertex indices in face corner order."},
+                    "face_sizes":{"type":"Int32Array","description":"Corner count per face."},
+                    "material_indices":{"type":"Int32Array","description":"Material slot per face."},
+                    "uvs":{"type":"Float32Array","description":"Active layer UV per face corner, if present."},
+                    "uv_name":{"type":"string"},
+                    "colors":{"type":"Float32Array","description":"Active color attribute as linear RGBA, if present."},
+                    "color_name":{"type":"string"},
+                    "color_domain":{"type":"string","enum":["POINT","CORNER"]}
+                }
+            }),
+            examples: vec![CommandExample {params:json!({"object":"Cube","evaluated":true}), note:"Read the modified mesh at the current frame.".into()}],
+            mutating:false,
+            scene_write: crate::schema::SceneWrite::Never,
+            returns_image:false,
+            plane:CommandPlane::Scene,
+        },
+        CommandSpec {
             name: "bulk.vertex_groups".into(),
             category: "bulk".into(),
             summary: "Writes vertex-group weights from typed arrays, removes and clears groups.".into(),

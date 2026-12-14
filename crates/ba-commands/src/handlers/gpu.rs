@@ -403,27 +403,32 @@ pub fn process_vram_mib() -> Option<u64> {
     own_vram_mib()
 }
 
-/// The waits excluded from script work. There is only one active wait:
-/// compilation finishes before the render requests its slot.
+/// Only one clock runs at a time. A slot or compilation wait interrupts
+/// the enclosing render clock so the summary never counts time twice.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WaitKind {
+    Render,
     Slot,
     Kernels,
 }
 
 #[derive(Default, Clone, Copy)]
 struct WaitTimes {
+    rendering: bool,
+    renders: Duration,
     slots: Duration,
     kernels: Duration,
     active: Option<(WaitKind, Instant)>,
 }
 
 impl WaitTimes {
-    fn finish(&mut self) {
+    fn finish(&mut self, now: Instant) {
         if let Some((kind, start)) = self.active.take() {
+            let elapsed = now.saturating_duration_since(start);
             match kind {
-                WaitKind::Slot => self.slots += start.elapsed(),
-                WaitKind::Kernels => self.kernels += start.elapsed(),
+                WaitKind::Render => self.renders += elapsed,
+                WaitKind::Slot => self.slots += elapsed,
+                WaitKind::Kernels => self.kernels += elapsed,
             }
         }
     }
@@ -436,13 +441,13 @@ pub struct AdmissionWait(Mutex<WaitTimes>);
 impl AdmissionWait {
     fn snapshot(&self) -> WaitTimes {
         let mut times = *self.0.lock().unwrap_or_else(|e| e.into_inner());
-        times.finish();
+        times.finish(Instant::now());
         times
     }
 
     pub fn total(&self) -> Duration {
         let times = self.snapshot();
-        times.slots + times.kernels
+        times.slots + times.kernels + times.renders
     }
 
     pub fn slot_wait(&self) -> Duration {
@@ -455,8 +460,40 @@ impl AdmissionWait {
 
     fn set(&self, active: Option<(WaitKind, Instant)>) {
         let mut times = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        times.finish();
-        times.active = active;
+        let now = active.map_or_else(Instant::now, |(_, start)| start);
+        times.finish(now);
+        times.active = active.or_else(|| times.rendering.then_some((WaitKind::Render, now)));
+    }
+
+    pub fn render_time(&self) -> Duration {
+        self.snapshot().renders
+    }
+}
+
+/// Pause only the script budget, including during a blocking local render
+/// or renderer IPC. Cancellation and the renderer's watchdog remain live.
+pub(super) struct RenderClock(Option<std::sync::Arc<AdmissionWait>>);
+
+pub(super) fn render_clock(start: Instant) -> RenderClock {
+    let meter = METER.with_borrow(|m| m.clone()).filter(|meter| {
+        let mut times = meter.0.lock().unwrap_or_else(|e| e.into_inner());
+        if times.rendering {
+            return false;
+        }
+        times.rendering = true;
+        times.active = Some((WaitKind::Render, start));
+        true
+    });
+    RenderClock(meter)
+}
+
+impl Drop for RenderClock {
+    fn drop(&mut self) {
+        if let Some(meter) = &self.0 {
+            let mut times = meter.0.lock().unwrap_or_else(|e| e.into_inner());
+            times.finish(Instant::now());
+            times.rendering = false;
+        }
     }
 }
 

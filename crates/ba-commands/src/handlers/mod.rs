@@ -3,6 +3,8 @@ pub mod asset;
 pub mod asset_gltf;
 pub mod asset_library;
 pub mod bake;
+#[cfg(feature = "script")]
+mod bulk;
 pub mod config;
 pub mod fluid_gpu;
 pub mod gpu;

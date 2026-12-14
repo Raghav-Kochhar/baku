@@ -186,7 +186,7 @@ impl Lane {
                 ));
             }
             // The script owns its per-call timeout_ms; that clock excludes
-            // GPU admission waits. It is separate from transport silence.
+            // renders and GPU waits. The frame and transport watchdogs below run independently.
             if ba_commands::handlers::script::budget_expired() {
                 self.terminate();
                 return Err(CommandError::new(

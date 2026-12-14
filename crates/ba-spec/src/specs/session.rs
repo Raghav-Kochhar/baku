@@ -10,7 +10,7 @@ const GPU_INFO: &str = r#"{
         "authoring_enabled": {"type": "boolean", "description": "The editor never initializes a GPU."},
         "worker_pid": {"type": ["integer","null"], "description": "Isolated renderer PID, or null before use or after eviction."},
         "backend": {"type": "string", "description": "NONE when disabled, lazy until first GPU work or init_gpu, then VULKAN, OPENGL or METAL."},
-        "cycles_device": {"type": "string", "description": "Configured backend until the first GPU request, then resolved OPTIX, CUDA, HIP, ONEAPI, METAL or CPU. A fresh scene uses CPU. Set C.scene.cycles.device to GPU or pass device GPU to render on the card."},
+        "cycles_device": {"type": "string", "description": "Configured backend until the first GPU request, then resolved OPTIX, CUDA, HIP, ONEAPI, METAL or CPU. A fresh scene uses GPU on GPU-enabled Macs with AUTO or METAL, otherwise CPU. Set C.scene.cycles.device to GPU or pass device GPU to render on the card."},
         "reason": {"type": "string", "description": "Why the session has the GPU or not, e.g. 'config gpu=false', 'env BAKU_GPU=0', 'config gpu=auto: no usable GPU device', 'init failed: ...'. Present whenever the daemon recorded it (always for ba-daemon)."},
         "cycles_kernels": {"type": "string", "enum": ["compiling", "ready", "failed"], "description": "Metal only: the Cycles kernels GPU renders load, compiled in the background from renderer startup into Cycles' own cache. A cold cache (a new machine, macOS update or Blender version) takes minutes, once; a GPU render started while compiling waits for the same compile. Absent when there is nothing to compile."},
         "vendor": {"type": "string", "description": "Present once the GPU module is initialised."},

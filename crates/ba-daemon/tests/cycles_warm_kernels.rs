@@ -164,10 +164,11 @@ fn client_scenario(socket: &Path, cache: &Path) {
     let frame = ok(
         &mut stream,
         "render.frame",
-        json!({"path": cache.join("frame.png"), "engine": "CYCLES", "device": "GPU",
+        json!({"path": cache.join("frame.png"), "engine": "CYCLES", "device": "AUTO",
                "width": 64, "height": 36, "samples": 2}),
     );
     assert_eq!(frame["device"], "METAL", "{frame}");
+    assert!(frame.get("device_fallback_reason").is_none());
     let compiled: Vec<_> = generic_kernels(cache)
         .difference(&warmed)
         .cloned()
@@ -184,8 +185,6 @@ fn the_first_gpu_render_finds_the_kernels_compiled() {
     let root = common::root("warm-kernels");
     let cache = root.join("cache");
     fs::create_dir_all(&cache).unwrap();
-    // An empty Cycles cache for this process; set before Blender starts and any thread runs.
-    unsafe { std::env::set_var("XDG_CACHE_HOME", &cache) };
     let socket = root.join("ba.sock");
     let config_path = root.join("config.json");
     fs::write(
@@ -200,6 +199,7 @@ fn the_first_gpu_render_finds_the_kernels_compiled() {
         .args(["--gpu", "--session", "device-check", "--socket"])
         .arg(&socket)
         .env("BAKU_RUNTIME_DIR", &root)
+        .env("BAKU_CACHE_DIR", &cache)
         .env("BAKU_CONFIG", &config_path)
         .env_remove("BAKU_GPU_SLOT_PREFIX")
         .env_remove("BAKU_TOKEN")

@@ -22,7 +22,7 @@ Everything not listed here is spelled as in bpy: `coll['name']`, `coll[0]`, `ob[
 - **Identity:** lookups of the same object agree (`ob === D.objects.get(ob.name)`). Compare `.name` across a reload.
 - **Typos fail:** `ob.locaton = v` is refused because it is near a property name; `ob['locaton'] = v` sets an ID property, as in bpy.
 - **ID properties:** a new property set to a whole number (`2` or `2.0`, the same number in JS) is an INT; an existing FLOAT stays FLOAT. Create a float property with a non-integer value first. `ctrl['k'] = v` tags the owner for drivers.
-- **Bulk data:** `foreach_get`/`foreach_set` take typed or plain arrays (vertices, UVs, shape keys, `Image.pixels`, `keyframe_points`). `bulk.mesh_upload`, `bulk.vertex_groups` and `bulk.vertex_group_weights` take typed arrays; `ba describe bulk.<name>` gives their shapes.
+- **Bulk data:** `foreach_get`/`foreach_set` take typed or plain arrays (vertices, UVs, shape keys, `Image.pixels`, `keyframe_points`). `bulk.mesh_read({object:"Cube"})` returns evaluated geometry (use `evaluated:false` for the base mesh). It and `bulk.mesh_upload`, `bulk.vertex_groups` and `bulk.vertex_group_weights` exchange typed arrays; `ba describe bulk.<name>` gives their shapes.
 - **Evaluated data:** `ob.evaluated_get(dg).data` and `ob.to_mesh()` stay valid until an evaluation (`dg.update()`, `C.view_layer.update()`, `C.scene.frame_set()`) or `to_mesh_clear()` frees them, as in bpy; then using them throws an error naming that call, and you get them again from `ob.evaluated_get(dg)`. `D.meshes.get(...)`, `ob.data` and their vertices stay valid across those calls.
 - `Image.pixels` is bottom row first, as in bpy; a byte image reads back `byte/255`, with no colour transform.
 - To write an image file, use `image.save`, not a hand-rolled encoder.
@@ -31,7 +31,8 @@ Everything not listed here is spelled as in bpy: `coll['name']`, `coll[0]`, `ob[
 
 ## Blender 5.3
 
-- Address sockets by name, never by index. Use `Subsurface Weight`, `Specular IOR Level`, `Emission Color` and `Emission Strength` (default 0).
+- Prefer named sockets. Use `Subsurface Weight`, `Specular IOR Level`, `Emission Color` and `Emission Strength` (default 0).
+- `ShaderNodeMix`: use `A`/`B`/`Result` by name; `ShaderNodeMath` and `ShaderNodeVectorMath` repeat `Value`/`Vector`, so use `inputs[0]` / `inputs[1]`.
 - A polymorphic node repeats socket names: set `mix.data_type = 'RGBA'`, then `mix.inputs.get('A')`, `.get('B')` and `outputs.get('Result')` give the enabled sockets.
 - Writing to a linked socket is refused: remove the link first (`nt.links.remove(link)`).
 - Drivers: expressions up to 255 bytes, simple ones only (no Python); `drivers.new` makes an AVERAGE driver that ignores its expression until `driver.type = 'SCRIPTED'`.

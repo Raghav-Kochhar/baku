@@ -138,7 +138,7 @@ pub const MAX_AUTORUN_SOURCE_BYTES: usize = 16 << 20;
 mod post_files;
 
 /// The program's budget: timeout_ms, else config.default_timeout_ms. It bounds the run's own work,
-/// its wall time less GPU admission and initial Cycles kernel compilation waits.
+/// its wall time less renders, GPU admission and initial Cycles kernel compilation waits.
 pub fn timeout_ms(params: &Value, config: &BaConfig) -> u64 {
     budget(params, config).0
 }
@@ -530,7 +530,7 @@ pub fn handle_run(ctx: &mut CommandContext<'_>, params: &Value) -> Result<Value,
     if compact_take {
         compact_edit(&mut out);
     }
-    let waited = ["gpu_wait_ms", "kernel_compile_ms"]
+    let waited = ["gpu_wait_ms", "kernel_compile_ms", "render_ms"]
         .iter()
         .map(|k| Duration::from_secs_f64(out["summary"][*k].as_f64().unwrap_or_default() / 1000.))
         .sum::<Duration>();
@@ -1745,6 +1745,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
     /// What a bulk.* call gives back to the program.
     enum Reply {
         Json(Value),
+        Mesh(HostValue),
         /// Dense per-vertex weights of named vertex groups.
         Weights {
             vertices: usize,
@@ -2265,10 +2266,8 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         }
     }
 
-    /// The program file `path` names. With a root it resolves under it exactly as fs.read
-    /// does, relative or absolute, and a path outside the root is refused; without one, an
-    /// absolute path to a readable file (what `ba script FILE` sends). The module paths are
-    /// where its imports come from, not where the program itself has to live.
+    /// Absolute paths are explicit source files, independent of fs permissions.
+    /// A relative path still resolves within the supplied root.
     fn entry_path(
         path: &str,
         root: Option<&std::path::Path>,
@@ -2277,11 +2276,9 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
             // fs's own wording, about the program's file rather than an fs call.
             let message = message.replace("fs.script ", "path ");
             CommandError::new(ErrorCode::ValidationError, format!("script.run: {message}"))
-                .with_hint(
-                    "path names the program's file: under root when one is set, else an absolute path to a readable file.",
-                )
+                .with_hint("Pass an absolute program path, or a relative path under root.")
         };
-        if root.is_some() {
+        if root.is_some() && !std::path::Path::new(path).is_absolute() {
             let bases = crate::handlers::script_fs::Roots {
                 root: root.map(std::path::Path::to_path_buf),
                 modules: Vec::new(),
@@ -2312,6 +2309,21 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                 ))
             })
     }
+    #[test]
+    fn absolute_entry_is_independent_of_the_fs_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("outputs");
+        std::fs::create_dir(&root).unwrap();
+        let file = dir.path().join("outside.js");
+        std::fs::write(&file, "return 1;").unwrap();
+        assert_eq!(
+            entry_path(file.to_str().unwrap(), Some(&root)).unwrap(),
+            file.canonicalize().unwrap()
+        );
+        assert!(entry_path("../outside.js", Some(&root)).is_err());
+        assert!(entry_path(root.to_str().unwrap(), Some(&root)).is_err());
+    }
+
     /// The source of the program file \`path\`, read only after its size is checked: the limit is
     /// enforced from the file's metadata (and a final one-byte-over read), so a file over
     /// config.script_max_source_bytes is refused without being loaded into memory.
@@ -2538,6 +2550,9 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
             .get("discard_result")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        // The entry directory authorizes imports only. fs.read can still use
+        // explicitly supplied module paths, but never inherits this directory.
+        let fs_modules = roots.0.clone();
         if let Some(dir) = entry.as_deref().and_then(std::path::Path::parent)
             && !roots.0.iter().any(|root| root == dir)
         {
@@ -2597,7 +2612,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         let prep_ms = started.elapsed();
         let fs = Arc::new(crate::handlers::script_fs::Roots {
             root,
-            modules: roots.0,
+            modules: fs_modules,
             max_bytes: max_source as u64,
             ext_project: ext_project.clone(),
         });
@@ -2609,7 +2624,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         });
         let written: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
         // The budget is kept by the run's watcher ([`Budget`]), not the VM: the VM's clock counts
-        // GPU admission and kernel compilation waits.
+        // renders, GPU admission and kernel compilation waits.
         let limits = Limits {
             max_heap_bytes: Some(super::max_heap_mb(params) << 20),
             max_objects: Some(super::max_objects(params) as usize),
@@ -4033,7 +4048,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         })
     }
 
-    /// Wall time less slot/VRAM admission and cold Cycles kernel compilation.
+    /// Wall time less renders, slot/VRAM admission and cold Cycles kernel compilation.
     /// Kept by ba, not by the VM, whose clock cannot leave the waits out.
     pub(super) struct Budget {
         ms: u64,
@@ -4044,7 +4059,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
     }
 
     impl Budget {
-        /// The run's own work so far: its wall time less GPU waits.
+        /// The run's own work so far: its wall time less renders and GPU waits.
         fn work(&self) -> Duration {
             self.started.elapsed().saturating_sub(self.waits.total())
         }
@@ -4072,6 +4087,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
             let elapsed = self.started.elapsed();
             let waited = self.waits.slot_wait().min(elapsed);
             let compile = self.waits.kernel_compile().min(elapsed - waited);
+            let render = self.waits.render_time().min(elapsed - waited - compile);
             let ms = |d: Duration| round3(d.as_secs_f64() * 1000.0);
             let (budget, from) = (self.ms, self.from);
             let raise = match from {
@@ -4085,7 +4101,8 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                 "timeout_from": from,
                 "elapsed_ms": ms(elapsed),
                 "gpu_wait_ms": ms(waited),
-                "work_ms": ms(elapsed - waited - compile),
+                "work_ms": ms(elapsed - waited - compile - render),
+                "render_ms": ms(render),
                 "summary": {"calls": stats.count, "errors": errors},
             });
             if !compile.is_zero() {
@@ -4094,17 +4111,44 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
             CommandError::new(
                 ErrorCode::Timeout,
                 format!(
-                    "{}: its own work reached its budget, {from} = {budget} ms: {} ms elapsed, of which {} ms waiting for GPU admission or kernel compilation (not counted).",
+                    "{}: its own work reached its budget, {from} = {budget} ms: {} ms elapsed, of which {} ms rendering or waiting for GPU admission or kernel compilation (not counted).",
                     shape.program,
                     ms(elapsed),
-                    ms(waited + compile),
+                    ms(waited + compile + render),
                 ),
             )
             .with_hint(format!(
-                "{raise}. Waiting for GPU admission or kernel compilation does not count; only this budget stops a run: the client waits as long as it works."
+                "{raise}. Rendering and waiting for GPU admission or kernel compilation do not count; only this budget stops a run: the client waits as long as it works."
             ))
             .with_details(details)
         }
+    }
+
+    #[test]
+    fn render_wall_time_cannot_expire_a_script_or_trigger_rollback() {
+        use crate::handlers::gpu;
+        // Simulate a render longer than the entire budget without sleeping.
+        let start = Instant::now() - Duration::from_secs(240);
+        let mut budget = Budget {
+            ms: 180_000,
+            from: "timeout_ms",
+            started: start,
+            waits: Arc::default(),
+            spent: AtomicBool::new(false),
+        };
+        gpu::with_admission_wait(Arc::clone(&budget.waits), || {
+            let clock = gpu::render_clock(start);
+            assert!(!budget.spent()); // watcher during a blocking render
+            let mut renderer = gpu::RendererWait::default();
+            renderer.progress(gpu::KERNEL_COMPILE, None);
+            renderer.progress("running", None);
+            drop(clock);
+            assert!(!budget.spent()); // final commit check
+            assert!(budget.waits.render_time() >= Duration::from_secs(240));
+            assert!(budget.waits.total() <= budget.started.elapsed());
+            budget.started -= Duration::from_secs(181);
+            assert!(budget.spent()); // JS work is charged again
+        });
     }
 
     #[test]
@@ -4453,7 +4497,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
     }
 
     /// Run a bulk.* call's work with the session and turn its reply into the program's value.
-    /// A read-only one (bulk.vertex_group_weights) keeps the pre-run state unsaved and the
+    /// A read-only one (bulk.mesh_read or bulk.vertex_group_weights) keeps the pre-run state unsaved and the
     /// scene clean: it reads the mesh and changes nothing.
     fn host_call(
         name: &'static str,
@@ -4491,6 +4535,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
             result
         });
         match result {
+            Some(Ok(Reply::Mesh(value))) => Ok(value),
             Some(Ok(Reply::Json(value))) => Ok(HostValue::from_json(&value)),
             Some(Ok(Reply::Weights { vertices, groups })) => Ok(HostValue::Object(vec![
                 ("vertices".into(), HostValue::from(vertices as f64)),
@@ -4521,6 +4566,24 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
     /// The `bulk` global: calls that take or give typed arrays, each argument checked against its
     /// spec (ba describe bulk.<name>) before it reaches the session.
     fn bulk() -> HostValue {
+        let read = HostFunction::new(move |args, call| {
+            let parsed = bulk_arg("bulk.mesh_read", args.first()).map(|arg| {
+                let enabled = |key| !matches!(arg.get(key), Some(HostValue::Bool(false)));
+                (
+                    string_field(arg, "object"),
+                    enabled("evaluated"),
+                    enabled("normals"),
+                )
+            });
+            host_call(
+                "bulk.mesh_read",
+                call.location(),
+                Box::new(move |_| {
+                    let (object, evaluated, normals) = parsed?;
+                    crate::handlers::bulk::mesh_read(&object, evaluated, normals).map(Reply::Mesh)
+                }),
+            )
+        });
         let upload = HostFunction::new(move |args, call| {
             let mesh = bulk_arg("bulk.mesh_upload", args.first()).map(mesh_arrays);
             host_call(
@@ -4587,6 +4650,7 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
         });
         HostValue::Object(vec![
             ("mesh_upload".into(), HostValue::Function(upload)),
+            ("mesh_read".into(), HostValue::Function(read)),
             ("vertex_groups".into(), HostValue::Function(vertex_groups)),
             ("vertex_group_weights".into(), HostValue::Function(weights)),
         ])
@@ -7595,6 +7659,10 @@ export default Object.freeze({ data: __D, context: __C, ops: __ops, path: __path
                 "prep_ms": round3(prep.as_secs_f64() * 1000.0),
                 "gpu_wait_ms": round3(waits.slot_wait().as_secs_f64() * 1000.0),
             });
+            let render = waits.render_time();
+            if !render.is_zero() {
+                summary["render_ms"] = json!(round3(render.as_secs_f64() * 1000.));
+            }
             let compile = waits.kernel_compile();
             if !compile.is_zero() {
                 summary["kernel_compile_ms"] = json!(round3(compile.as_secs_f64() * 1000.));

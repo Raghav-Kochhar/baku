@@ -230,6 +230,15 @@ fn client_scenario(socket: &Path, root: &Path) {
         "render.frame",
         json!({"path": out, "width": 32, "height": 18, "samples": 2}),
     );
+    assert_eq!(frame["device"], "CPU");
+    assert!(
+        frame["device_fallback_reason"]
+            .as_str()
+            .unwrap()
+            .contains("disabled"),
+        "{frame}"
+    );
+    assert_eq!(frame["warnings"][0], frame["device_fallback_reason"]);
     assert!(
         Path::new(&out).exists(),
         "Cycles CPU render wrote nothing: {frame}"
@@ -241,11 +250,12 @@ fn client_scenario(socket: &Path, root: &Path) {
     );
     // A CPU-pinned render restores the session's device afterwards: still the CPU, never the
     // stored GPU preference (enumerating its backend opens the GPU).
-    ok(
+    let pinned = ok(
         &mut stream,
         "render.frame",
         json!({"path": out, "width": 32, "height": 18, "samples": 1, "device": "CPU"}),
     );
+    assert!(pinned.get("device_fallback_reason").is_none());
 
     // Process GPU device observation exists only on Linux and macOS.
     #[cfg(any(target_os = "linux", target_os = "macos"))]

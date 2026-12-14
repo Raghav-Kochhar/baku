@@ -926,6 +926,14 @@ fn a_script_budget_leaves_out_gpu_queue_wait() {
         "{done}"
     );
 
+    let summary = &done["summary"];
+    let render = summary["render_ms"].as_f64().unwrap();
+    let queued = summary["gpu_wait_ms"].as_f64().unwrap();
+    assert!(
+        render > 0. && render + queued <= summary["elapsed_ms"].as_f64().unwrap() + 0.01,
+        "{summary}"
+    );
+
     // Its own work past the budget, after a queue wait, times out; the error splits the elapsed
     // time.
     let held = gpu_slot::try_acquire(&prefix, 1)
@@ -953,7 +961,9 @@ fn a_script_budget_leaves_out_gpu_queue_wait() {
     assert!(number("gpu_wait_ms") > 0.0, "{details}");
     assert!(number("work_ms") >= BUDGET as f64, "{details}");
     assert!(
-        number("elapsed_ms") >= number("work_ms") + number("gpu_wait_ms") - 1.0,
+        (number("elapsed_ms") - number("work_ms") - number("gpu_wait_ms") - number("render_ms"))
+            .abs()
+            < 0.01,
         "{details}"
     );
 }

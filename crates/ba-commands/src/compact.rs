@@ -299,7 +299,8 @@ fn transform_defaults(obj: &mut Map<String, Value>) {
 }
 
 fn contact_sheet(obj: &mut Map<String, Value>, params: &Value) {
-    const KEEP: [&str; 13] = [
+    const KEEP: [&str; 14] = [
+        "device_fallback_reason",
         "path",
         "preview",
         "cells",

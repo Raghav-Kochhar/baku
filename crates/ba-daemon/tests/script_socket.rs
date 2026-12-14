@@ -128,6 +128,7 @@ fn client_scenario(socket: &Path) {
     concurrent_clients(socket);
     ok(&mut stream, "scene.object_inspect", json!({"name": "E2"}));
     mesh_attributes_round_trip(&mut stream);
+    evaluated_mesh(&mut stream, socket.parent().unwrap());
     a_runs_edits_survive_save_and_reopen(socket);
     a_frame_read_is_evaluated_on_the_first_call(socket);
     a_program_file_runs_through_path(socket, socket.parent().expect("socket dir"));
@@ -246,7 +247,7 @@ fn script_run_over_the_socket() {
 
 /// A program file runs through script.run {path}: the daemon reads it, so an MCP or code-mode
 /// caller needs no shell to ship a file, and the CLI maps onto the same parameter. Exactly
-/// one of code or path, and a path outside the root is refused with the reason.
+/// one of code or path. The root confines fs independently of an absolute entry.
 fn a_program_file_runs_through_path(socket: &Path, root: &Path) {
     let mut stream = connect(socket);
     let dir = root.join("progs");
@@ -291,25 +292,35 @@ fn a_program_file_runs_through_path(socket: &Path, root: &Path) {
     let error = none.error.expect("no program is refused");
     assert_eq!(error.code, ErrorCode::ValidationError, "{error:?}");
 
-    // With a root, the file resolves under it as fs.read does, relative or absolute, and a
-    // path outside it is refused with the reason.
+    // Relative program paths resolve under root.
     let under = ok(
         &mut stream,
         "script.run",
         json!({"path": "progs/prog.js", "root": root.to_string_lossy(), "params": {"p": 1}}),
     );
     assert_eq!(under["result"]["n"], json!(42), "{under}");
-    let outside = std::env::temp_dir().join(format!("ba-outside-{}.js", std::process::id()));
-    fs::write(&outside, "return 1;").unwrap();
-    let refused = call(
+    let outputs = root.join("outputs");
+    fs::create_dir_all(&outputs).unwrap();
+    let outside = ok(
         &mut stream,
         "script.run",
-        json!({"path": outside.to_string_lossy(), "root": root.to_string_lossy()}),
+        json!({"path":prog,"root":outputs,"params":{"p":7}}),
     );
-    let error = refused.error.expect("a path outside the root is refused");
-    assert_eq!(error.code, ErrorCode::ValidationError, "{error:?}");
-    assert!(error.message.contains("outside"), "{error:?}");
-    let _ = fs::remove_file(&outside);
+    assert_eq!(outside["result"], out["result"]);
+    for op in ["read", "write"] {
+        let code = format!(
+            "fs.{op}(params.file{});",
+            if op == "write" { ", 'bad'" } else { "" }
+        );
+        let probe = dir.join("probe.js");
+        fs::write(&probe, code).unwrap();
+        let denied = call(
+            &mut stream,
+            "script.run",
+            json!({"path":probe,"root":outputs,"params":{"file":prog}}),
+        );
+        assert!(denied.error.unwrap().message.contains("outside"));
+    }
 }
 
 /// A read of a frame reports that frame's evaluated values on the FIRST call, scene already
@@ -451,6 +462,71 @@ return 'built';";
     assert_eq!(ctrl["fcurves"][0]["data_path"], json!("location"), "{ctrl}");
     assert_eq!(ctrl["fcurves"][0]["keyframe_count"], json!(400), "{ctrl}");
     let _ = fs::remove_file(&blend);
+}
+
+/// Read a subdivided quad, then replace it with a Geometry Nodes cube.
+fn evaluated_mesh(stream: &mut ba_protocol::transport::Stream, root: &Path) {
+    let out = ok(
+        stream,
+        "script.run",
+        json!({"detail":true,"code": r#"
+        const ob = D.objects.new("Readback", D.meshes.new("Readback"));
+        C.scene.collection.objects.link(ob);
+        ob.data.materials.append(D.materials.new("A"));
+        ob.data.materials.append(D.materials.new("B"));
+        bulk.mesh_upload({
+            object:"Readback", positions:new Float32Array([0,0,0,1,0,0,1,1,0,0,1,0]),
+            face_vertices:new Int32Array([0,1,2,3]), face_sizes:new Int32Array([4]),
+            material_indices:new Int32Array([1]), uvs:new Float32Array([0,0,1,0,1,1,0,1]),
+            colors:new Float32Array(16).fill(1)
+        });
+        ob.modifiers.new("smooth","SUBSURF").levels=1;
+        const m=await bulk.mesh_read({object:"Readback",evaluated:true});
+        return {
+            typed: m.positions instanceof Float32Array && m.normals instanceof Float32Array
+                && m.face_vertices instanceof Int32Array && m.face_sizes instanceof Int32Array
+                && m.material_indices instanceof Int32Array && m.uvs instanceof Float32Array
+                && m.colors instanceof Float32Array,
+            vertices: m.positions.length/3, sizes: [...m.face_sizes], corners: m.face_vertices.length,
+            normals: m.normals.length===27 && [...m.normals].every((n,i)=>Math.abs(n-(i%3===2?1:0))<1e-6),
+            materials: [...m.material_indices], uv: [m.uv_name,m.uvs.length,Math.abs(Math.max(...m.uvs)-1)<1e-6],
+            colors: [m.color_domain,m.colors.length,Math.abs(m.colors[3]-1)<1e-6]
+        };
+    "#}),
+    );
+    eprintln!(
+        "SUBSURF read: {} ms",
+        out["detail"]["calls"]["commands"]["bulk.mesh_read"]["elapsed_ms"]
+    );
+    assert_eq!(
+        out["result"],
+        json!({
+            "typed":true, "vertices":9, "sizes":[4,4,4,4], "corners":16, "normals":true,
+            "materials":[1,1,1,1], "uv":["UVMap",32,true], "colors":["CORNER",64,true]
+        })
+    );
+    let gn = ok(
+        stream,
+        "script.run",
+        json!({"code":r#"
+        const ob = D.objects.get("Readback");
+        const ng = D.node_groups.new("Generate", "GeometryNodeTree");
+        ng.interface.new_socket("Geometry", {in_out:"OUTPUT",socket_type:"NodeSocketGeometry"});
+        const cube = ng.nodes.new("GeometryNodeMeshCube");
+        const output = ng.nodes.new("NodeGroupOutput");
+        ng.links.new(cube.outputs.get("Mesh"),output.inputs.get("Geometry"));
+        ob.modifiers.new("Generate","NODES").node_group=ng;
+        const m = bulk.mesh_read({object:"Readback"});
+        return [m.positions.length/3,m.face_sizes.length,m.face_vertices.length];
+    "#}),
+    );
+    assert_eq!(gn["result"], json!([8, 6, 24]));
+    let glb = ok(
+        stream,
+        "asset.export",
+        json!({"objects":["Readback"],"path":root.join("evaluated.glb")}),
+    );
+    assert_eq!(glb["gltf"]["triangles"], 12, "{glb}");
 }
 
 /// Two triangles sharing vertices but with independent UV/color corners.

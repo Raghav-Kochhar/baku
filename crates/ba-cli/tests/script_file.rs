@@ -78,6 +78,40 @@ fn script_file_imports_next_to_it_takes_module_paths_and_names_itself_in_errors(
         .or(value.get("result"));
     assert_eq!(result, Some(&serde_json::json!([3, "rig"])), "{stdout}");
 
+    // An absolute entry can import siblings without widening --root.
+    let outputs = base.join("outputs");
+    std::fs::create_dir(&outputs).unwrap();
+    let entry = prod.join("render.js");
+    let target = prod.join("escape.txt");
+    let path = serde_json::to_string(&target).unwrap();
+    std::fs::write(
+        &entry,
+        format!(
+            r#"
+        import {{ shots }} from './lib/shots.js';
+        fs.write("count", String(shots()));
+        let denied = false;
+        try {{ fs.write({path}, "bad"); }} catch (e) {{ denied = true; }}
+        if (!denied || fs.read("count") !== "3") throw new Error("wrong fs roots");
+    "#
+        ),
+    )
+    .unwrap();
+    let run = ba(
+        &base,
+        &runtime,
+        &session,
+        &[
+            "script",
+            entry.to_str().unwrap(),
+            "--root",
+            outputs.to_str().unwrap(),
+        ],
+    );
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(std::fs::read_to_string(outputs.join("count")).unwrap(), "3");
+    assert!(!target.exists());
+
     // An error names the file and line.
     let out = ba(&base, &runtime, &session, &["script", "prod/bad.js"]);
     let text = format!(
